@@ -6,6 +6,7 @@ import com.jpmt.powerlab.models.domain.ReferenceSource;
 import com.jpmt.powerlab.models.domain.TrainingSetTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,13 +25,13 @@ public class PrescribedWeightResolverImpl implements PrescribedWeightResolver {
     }
 
     @Override
-    public Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId) {
+    public Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf) {
         Map<Long, ResolvedPrescription> result = new HashMap<>();
         for (TrainingSetTemplate set : sets) {
             if (set.getId() == null) {
                 continue;
             }
-            Optional<Double> base = referenceBase(set, athleteId);
+            Optional<Double> base = referenceBase(set, athleteId, asOf);
             ResolvedPrescription resolved = new ResolvedPrescription(
                     resolveWeight(set, base),
                     resolveBand(set.getTargetResistanceMinPct(), base),
@@ -68,9 +69,9 @@ public class PrescribedWeightResolverImpl implements PrescribedWeightResolver {
      * el 1RM de referencia del atleta; cuando entren otras (ERM, top del día, ejecución exacta de la
      * semana anterior, por slot code) este método pasa a un switch por fuente sin tocar {@link #applyPct}.
      */
-    private Optional<Double> referenceBase(TrainingSetTemplate set, Long athleteId) {
+    private Optional<Double> referenceBase(TrainingSetTemplate set, Long athleteId, LocalDate asOf) {
         return referenceExerciseId(set, athleteId)
-                .flatMap(exerciseId -> oneRepMaxProvider.referenceMax(athleteId, exerciseId));
+                .flatMap(exerciseId -> oneRepMaxProvider.referenceMax(athleteId, exerciseId, asOf));
     }
 
     /**

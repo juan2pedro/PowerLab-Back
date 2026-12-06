@@ -42,6 +42,8 @@ public class WorkoutServiceImpl implements WorkoutService {
     private final WorkoutSetMapper workoutSetMapper;
     private final PrescribedWeightResolver prescribedWeightResolver;
     private final CurrentUserProvider currentUserProvider;
+    private final PersonalRecordService personalRecordService;
+    private final ReferenceMaxProposalService referenceMaxProposalService;
 
     public WorkoutServiceImpl(WorkoutSessionRepository sessionRepository,
                               WorkoutEntryRepository entryRepository,
@@ -50,7 +52,9 @@ public class WorkoutServiceImpl implements WorkoutService {
                               ExerciseRepository exerciseRepository, WorkoutSetRepository workoutSetRepository,
                               WorkoutSessionMapper workoutSessionMapper,
                               WorkoutEntryMapper entryMapper, WorkoutSetMapper workoutSetMapper,
-                              PrescribedWeightResolver prescribedWeightResolver, CurrentUserProvider currentUserProvider) {
+                              PrescribedWeightResolver prescribedWeightResolver, CurrentUserProvider currentUserProvider,
+                              PersonalRecordService personalRecordService,
+                              ReferenceMaxProposalService referenceMaxProposalService) {
         this.sessionRepository = sessionRepository;
         this.entryRepository = entryRepository;
         this.templateRepository = templateRepository;
@@ -62,6 +66,20 @@ public class WorkoutServiceImpl implements WorkoutService {
         this.workoutSetMapper = workoutSetMapper;
         this.prescribedWeightResolver = prescribedWeightResolver;
         this.currentUserProvider = currentUserProvider;
+        this.personalRecordService = personalRecordService;
+        this.referenceMaxProposalService = referenceMaxProposalService;
+    }
+
+    /**
+     * Tras loguear/editar una serie: reevalúa el PR real (hecho, se registra solo) y la propuesta de
+     * subida del RM de referencia (decisión que resuelve el coach). No-op si no hay ejercicio.
+     */
+    private void evaluateRecords(Long ownerId, Long exerciseId) {
+        if (exerciseId == null) {
+            return;
+        }
+        personalRecordService.evaluate(ownerId, exerciseId);
+        referenceMaxProposalService.evaluate(ownerId, exerciseId);
     }
 
     @Transactional
@@ -258,6 +276,7 @@ public class WorkoutServiceImpl implements WorkoutService {
         set.setWorkoutEntry(workoutEntry); // Asignar la entrada al set
 
         WorkoutSet saved = workoutSetRepository.save(set);
+        evaluateRecords(ownerId, workoutEntry.getExercise() != null ? workoutEntry.getExercise().getId() : null);
         return workoutSetMapper.toResponse(saved);
     }
 
@@ -323,6 +342,7 @@ public class WorkoutServiceImpl implements WorkoutService {
         WorkoutSet savedSet = workoutSetRepository.save(set);
         entry.getSets().add(savedSet);
 
+        evaluateRecords(ownerId, request.exerciseId());
         return workoutSessionMapper.toEntry(entry);
     }
 
@@ -335,6 +355,8 @@ public class WorkoutServiceImpl implements WorkoutService {
 
         workoutSetMapper.updateEntityFromRequest(workoutSet, existingSet);
         WorkoutSet saved = workoutSetRepository.save(existingSet);
+        evaluateRecords(ownerId, existingSet.getWorkoutEntry().getExercise() != null
+                ? existingSet.getWorkoutEntry().getExercise().getId() : null);
         return workoutSetMapper.toResponse(saved);
     }
 
@@ -357,7 +379,8 @@ public class WorkoutServiceImpl implements WorkoutService {
             TrainingSessionTemplate fullTemplate = templateRepository.findByIdOrderByDisplayOrder(templateId)
                     .orElseThrow(() -> new ResourceNotFoundException("TrainingSessionTemplate", "id", templateId));
             workoutSession.setTrainingSessionTemplate(fullTemplate);
-            resolvedWeights = prescribedWeightResolver.resolveAll(fullTemplate.getTrainingSets(), workoutSession.getOwner().getId());
+            resolvedWeights = prescribedWeightResolver.resolveAll(fullTemplate.getTrainingSets(),
+                    workoutSession.getOwner().getId(), workoutSession.getDate());
         }
 
         if( workoutSession.getEntries().isEmpty()){

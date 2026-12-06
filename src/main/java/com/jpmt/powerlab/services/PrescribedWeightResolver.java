@@ -2,6 +2,7 @@ package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.models.domain.TrainingSetTemplate;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
 
@@ -19,7 +20,16 @@ public interface PrescribedWeightResolver {
      * valor resuelto; se omiten los que no tienen nada que resolver (sin intensidad porcentual
      * ni bandas, o cuya fuente de referencia aún no está implementada).
      */
-    Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId);
+    /**
+     * @param asOf fecha a la que se resuelve el RM de referencia (carry-forward). En ejecución es la
+     *             fecha de la sesión; al previsualizar una plantilla en biblioteca, hoy.
+     */
+    Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf);
+
+    /** Atajo: resuelve con el RM vigente hoy. */
+    default Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId) {
+        return resolveAll(sets, athleteId, LocalDate.now());
+    }
 
     /**
      * Valores en kg derivados del RM de referencia. No se persisten (el RM cambia con el tiempo);

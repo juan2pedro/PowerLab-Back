@@ -1,0 +1,173 @@
+package com.jpmt.powerlab.services;
+
+import com.jpmt.powerlab.exceptions.BadRequestException;
+import com.jpmt.powerlab.exceptions.ResourceNotFoundException;
+import com.jpmt.powerlab.models.domain.*;
+import com.jpmt.powerlab.models.dto.assignment.AssignmentRequest;
+import com.jpmt.powerlab.models.dto.assignment.AssignmentResponse;
+import com.jpmt.powerlab.models.dto.assignment.NextWorkoutResponse;
+import com.jpmt.powerlab.repositories.*;
+import com.jpmt.powerlab.security.CurrentUserProvider;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+@Service
+@Transactional
+public class AssignmentServiceImpl implements AssignmentService {
+
+    private static final List<AssignmentStatus> LIVE_STATUSES =
+            List.of(AssignmentStatus.ASSIGNED, AssignmentStatus.ACTIVE);
+
+    private final BlockAssignmentRepository assignmentRepository;
+    private final BlockRepository blockRepository;
+    private final UserRepository userRepository;
+    private final TrainingSessionTemplateRepository sessionTemplateRepository;
+    private final WorkoutSessionRepository workoutSessionRepository;
+    private final BlockCopier blockCopier;
+    private final AuthorizationService authorizationService;
+    private final CurrentUserProvider currentUserProvider;
+
+    public AssignmentServiceImpl(BlockAssignmentRepository assignmentRepository,
+                                 BlockRepository blockRepository,
+                                 UserRepository userRepository,
+                                 TrainingSessionTemplateRepository sessionTemplateRepository,
+                                 WorkoutSessionRepository workoutSessionRepository,
+                                 BlockCopier blockCopier,
+                                 AuthorizationService authorizationService,
+                                 CurrentUserProvider currentUserProvider) {
+        this.assignmentRepository = assignmentRepository;
+        this.blockRepository = blockRepository;
+        this.userRepository = userRepository;
+        this.sessionTemplateRepository = sessionTemplateRepository;
+        this.workoutSessionRepository = workoutSessionRepository;
+        this.blockCopier = blockCopier;
+        this.authorizationService = authorizationService;
+        this.currentUserProvider = currentUserProvider;
+    }
+
+    @Override
+    public AssignmentResponse assign(AssignmentRequest request) {
+        User coach = currentUserProvider.currentUser();
+
+        // El bloque debe ser del coach; si no, 404 (no revelar bloques ajenos).
+        Block source = blockRepository.findByIdAndOwner_Id(request.sourceBlockId(), coach.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Block", "id", request.sourceBlockId()));
+
+        // El coach debe tener relacion ACTIVE con el atleta.
+        authorizationService.assertActiveCoachOf(request.athleteId());
+
+        // MVP: un solo bloque vivo por atleta.
+        if (assignmentRepository.existsByAthlete_IdAndStatusIn(request.athleteId(), LIVE_STATUSES)) {
+            throw new BadRequestException("El atleta ya tiene un bloque asignado activo.");
+        }
+
+        User athlete = userRepository.findById(request.athleteId())
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", request.athleteId()));
+
+        Block assignedBlock = blockCopier.deepCopy(source, athlete);
+
+        BlockAssignment assignment = BlockAssignment.builder()
+                .sourceBlock(source)
+                .assignedBlock(assignedBlock)
+                .athlete(athlete)
+                .assignedBy(coach)
+                .startDate(request.startDate())
+                .startWeek(request.startWeek() != null ? request.startWeek() : 1)
+                .status(AssignmentStatus.ACTIVE)
+                .build();
+
+        return toResponse(assignmentRepository.save(assignment));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssignmentResponse> listForCoach(Long athleteId, AssignmentStatus status) {
+        Long coachId = currentUserProvider.currentUserId();
+        return assignmentRepository.findByAssignedBy_Id(coachId).stream()
+                .filter(a -> athleteId == null || a.getAthlete().getId().equals(athleteId))
+                .filter(a -> status == null || a.getStatus() == status)
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssignmentResponse> listForAthlete() {
+        return assignmentRepository.findByAthlete_Id(currentUserProvider.currentUserId()).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    public AssignmentResponse cancel(Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        BlockAssignment assignment = assignmentRepository.findById(id)
+                .filter(a -> a.getAssignedBy().getId().equals(userId) || a.getAthlete().getId().equals(userId))
+                .orElseThrow(() -> new ResourceNotFoundException("BlockAssignment", "id", id));
+        if (assignment.getStatus() == AssignmentStatus.CANCELLED
+                || assignment.getStatus() == AssignmentStatus.COMPLETED) {
+            throw new BadRequestException("La asignacion ya esta finalizada.");
+        }
+        assignment.setStatus(AssignmentStatus.CANCELLED);
+        return toResponse(assignmentRepository.save(assignment));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<NextWorkoutResponse> nextWorkout(Long requestedAthleteId) {
+        Long athleteId = authorizationService.resolveReadableAthlete(requestedAthleteId);
+
+        Optional<BlockAssignment> active =
+                assignmentRepository.findByAthlete_IdAndStatus(athleteId, AssignmentStatus.ACTIVE);
+        if (active.isEmpty()) {
+            return Optional.empty();
+        }
+        BlockAssignment assignment = active.get();
+        int startWeek = assignment.getStartWeek() != null ? assignment.getStartWeek() : 1;
+
+        List<TrainingSessionTemplate> days = sessionTemplateRepository
+                .findByBlock_IdOrderByWeekNumberAscDayIndexAsc(assignment.getAssignedBlock().getId()).stream()
+                .filter(d -> d.getWeekNumber() >= startWeek)
+                .toList();
+        if (days.isEmpty()) {
+            return Optional.empty();
+        }
+
+        List<Long> templateIds = days.stream().map(TrainingSessionTemplate::getId).toList();
+        Set<Long> executed = new HashSet<>(
+                workoutSessionRepository.findExecutedTemplateIds(athleteId, templateIds));
+
+        return days.stream()
+                .filter(d -> !executed.contains(d.getId()))
+                .findFirst()
+                .map(d -> new NextWorkoutResponse(
+                        assignment.getId(),
+                        assignment.getAssignedBlock().getId(),
+                        d.getWeekNumber(),
+                        d.getDayIndex(),
+                        d.getId(),
+                        d.getConjugatedDayType(),
+                        d.getNotes()));
+    }
+
+    private AssignmentResponse toResponse(BlockAssignment a) {
+        return new AssignmentResponse(
+                a.getId(),
+                a.getSourceBlock().getId(),
+                a.getAssignedBlock().getId(),
+                a.getAssignedBlock().getName(),
+                a.getAthlete().getId(),
+                a.getAthlete().getUsername(),
+                a.getAssignedBy().getId(),
+                a.getStartDate(),
+                a.getStartWeek(),
+                a.getStatus(),
+                a.getCreatedAt()
+        );
+    }
+}
