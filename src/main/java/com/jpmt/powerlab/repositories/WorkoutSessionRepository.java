@@ -50,4 +50,10 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
                                         @Param("ownerId") Long ownerId);
 
     List<WorkoutSession> findByDateBetweenAndTrainingSessionTemplateIsNotNullAndOwnerId(LocalDate from, LocalDate to, Long ownerId);
+
+    @Query("SELECT ws.trainingSessionTemplate.id FROM WorkoutSession ws " +
+            "WHERE ws.owner.id = :ownerId " +
+            "AND ws.trainingSessionTemplate.id IN :templateIds")
+    List<Long> findExecutedTemplateIds(@Param("ownerId") Long ownerId,
+                                       @Param("templateIds") Collection<Long> templateIds);
 }

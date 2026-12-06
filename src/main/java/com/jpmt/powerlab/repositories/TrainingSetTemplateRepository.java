@@ -21,4 +21,11 @@ public interface TrainingSetTemplateRepository extends JpaRepository<TrainingSet
             @Param("sessionTemplateIds") Collection<Long> sessionTemplateIds);
 
     List<TrainingSetTemplate> findBySessionTemplateId(Long sessionId);
+
+    /**
+     * Sets de varios dias sin JOIN FETCH (a diferencia de {@link #findBySessionTemplateIdIn}, que
+     * hace inner join con exercise y descartaria sets sin ejercicio). Pensado para la copia profunda,
+     * donde basta con reutilizar las referencias perezosas a exercise/referenceExercise.
+     */
+    List<TrainingSetTemplate> findBySessionTemplate_IdIn(Collection<Long> sessionTemplateIds);
 }

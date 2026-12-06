@@ -1,6 +1,7 @@
 package com.jpmt.powerlab.controllers;
 
 import com.jpmt.powerlab.models.dto.ApiErrorResponse;
+import com.jpmt.powerlab.models.dto.assignment.NextWorkoutResponse;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryCreateRequest;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryResponse;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryUpdateRequest;
@@ -8,6 +9,7 @@ import com.jpmt.powerlab.models.dto.workoutsession.*;
 import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetRequest;
 import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetResponse;
 import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetWithExerciseRequest;
+import com.jpmt.powerlab.services.AssignmentService;
 import com.jpmt.powerlab.services.WorkoutService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -34,10 +36,36 @@ import java.util.List;
 public class WorkoutController {
 
     private final WorkoutService workoutService;
+    private final AssignmentService assignmentService;
     private static final Logger logger = LoggerFactory.getLogger(WorkoutController.class);
 
-    public WorkoutController(WorkoutService workoutService) {
+    public WorkoutController(WorkoutService workoutService, AssignmentService assignmentService) {
         this.workoutService = workoutService;
+        this.assignmentService = assignmentService;
+    }
+
+    @GetMapping("/next")
+    @Operation(
+            summary = "Next planned day of the active assigned block",
+            description = "Devuelve el primer dia (orden weekNumber, dayIndex desde startWeek) del bloque asignado " +
+                    "ACTIVE que el atleta aun no ha ejecutado. 204 si no hay bloque activo o ya se completo. " +
+                    "El atleta consulta el suyo; un coach puede pasar ?athleteId para ver el de su atleta."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Siguiente dia planificado",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = NextWorkoutResponse.class))
+            ),
+            @ApiResponse(responseCode = "204", description = "No hay bloque activo o el bloque esta completo", content = @Content)
+    })
+    public ResponseEntity<NextWorkoutResponse> getNextWorkout(
+            @Parameter(description = "Id del atleta (solo coach; por defecto el usuario actual)")
+            @RequestParam(required = false) Long athleteId) {
+        return assignmentService.nextWorkout(athleteId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     // ============================================================================

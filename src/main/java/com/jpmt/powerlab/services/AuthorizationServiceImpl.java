@@ -31,4 +31,21 @@ public class AuthorizationServiceImpl implements AuthorizationService {
         }
         return requestedAthleteId;
     }
+
+    @Override
+    public Long resolveWritableAthlete(Long requestedAthleteId) {
+        // Mismo criterio que lectura: el propio atleta o su coach activo. Si en el futuro la
+        // escritura exige condiciones más estrictas que la lectura, diverge aquí.
+        return resolveReadableAthlete(requestedAthleteId);
+    }
+
+    @Override
+    public void assertActiveCoachOf(Long athleteId) {
+        Long currentUserId = currentUserProvider.currentUserId();
+        boolean isActiveCoach = coachingRepository.existsByCoach_IdAndAthlete_IdAndStatus(
+                currentUserId, athleteId, CoachingStatus.ACTIVE);
+        if (!isActiveCoach) {
+            throw new ForbiddenException("No eres coach activo del atleta " + athleteId);
+        }
+    }
 }

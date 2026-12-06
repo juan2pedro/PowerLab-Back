@@ -53,6 +53,10 @@ class WorkoutServiceTest {
     private PrescribedWeightResolver prescribedWeightResolver;
     @Mock
     private CurrentUserProvider currentUserProvider;
+    @Mock
+    private PersonalRecordService personalRecordService;
+    @Mock
+    private ReferenceMaxProposalService referenceMaxProposalService;
 
     @InjectMocks
     private WorkoutServiceImpl workoutService;

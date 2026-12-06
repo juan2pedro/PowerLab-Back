@@ -21,6 +21,8 @@ public interface TrainingSessionTemplateRepository extends JpaRepository<Trainin
 
     List<TrainingSessionTemplate> findByBlock_IdAndWeekNumberOrderByDayIndexAsc(Long blockId, Integer weekNumber);
 
+    List<TrainingSessionTemplate> findByBlock_IdOrderByWeekNumberAscDayIndexAsc(Long blockId);
+
     List<TrainingSessionTemplate> findByBlock_IdAndWeekNumberAndBlock_Owner_IdOrderByDayIndexAsc(
             Long blockId, Integer weekNumber, Long ownerId);
 

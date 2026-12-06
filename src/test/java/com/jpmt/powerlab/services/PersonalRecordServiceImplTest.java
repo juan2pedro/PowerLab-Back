@@ -1,0 +1,97 @@
+package com.jpmt.powerlab.services;
+
+import com.jpmt.powerlab.models.domain.*;
+import com.jpmt.powerlab.repositories.ExerciseRepository;
+import com.jpmt.powerlab.repositories.PersonalRecordRepository;
+import com.jpmt.powerlab.repositories.UserRepository;
+import com.jpmt.powerlab.repositories.WorkoutSetRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class PersonalRecordServiceImplTest {
+
+    private static final Long ATHLETE = 1L;
+    private static final Long EXERCISE = 10L;
+
+    @Mock private PersonalRecordRepository repository;
+    @Mock private WorkoutSetRepository workoutSetRepository;
+    @Mock private ExerciseRepository exerciseRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private MetricsCalculator metricsCalculator;
+    @Mock private ReferenceMaxService referenceMaxService;
+
+    private PersonalRecordServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new PersonalRecordServiceImpl(repository, workoutSetRepository, exerciseRepository,
+                userRepository, metricsCalculator, referenceMaxService);
+    }
+
+    private WorkoutSet set(double weight, int reps) {
+        Exercise exercise = Exercise.builder().id(EXERCISE).baseName("Squat").mainPattern(MainPattern.SQUAT).build();
+        WorkoutSession session = WorkoutSession.builder()
+                .date(LocalDate.of(2026, 12, 1))
+                .owner(User.builder().id(ATHLETE).build())
+                .build();
+        WorkoutEntry entry = WorkoutEntry.builder().exercise(exercise).session(session).build();
+        return WorkoutSet.builder().weight(weight).reps(reps).workoutEntry(entry).build();
+    }
+
+    @Test
+    void evaluate_insertsPr_whenHeaviestValidLiftBeatsStored() {
+        when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(set(102.5, 1)));
+        when(metricsCalculator.isValidLift(any())).thenReturn(true);
+        when(repository.findTopByUser_IdAndExercise_IdOrderByWeightDesc(ATHLETE, EXERCISE))
+                .thenReturn(Optional.empty());
+        when(userRepository.getReferenceById(ATHLETE)).thenReturn(User.builder().id(ATHLETE).build());
+
+        service.evaluate(ATHLETE, EXERCISE);
+
+        ArgumentCaptor<PersonalRecord> captor = ArgumentCaptor.forClass(PersonalRecord.class);
+        verify(repository).save(captor.capture());
+        PersonalRecord pr = captor.getValue();
+        assertEquals(102.5, pr.getWeight());
+        assertEquals(PrContext.FREE_TRAINING, pr.getContext());
+        assertNotNull(pr.getSourceSet());
+    }
+
+    @Test
+    void evaluate_noInsert_whenNotBeaten() {
+        when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(set(100.0, 1)));
+        when(metricsCalculator.isValidLift(any())).thenReturn(true);
+        when(repository.findTopByUser_IdAndExercise_IdOrderByWeightDesc(ATHLETE, EXERCISE))
+                .thenReturn(Optional.of(PersonalRecord.builder().weight(110.0).build()));
+
+        service.evaluate(ATHLETE, EXERCISE);
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void evaluate_noInsert_whenNoValidLift() {
+        when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(set(102.5, 1)));
+        when(metricsCalculator.isValidLift(any())).thenReturn(false);
+
+        service.evaluate(ATHLETE, EXERCISE);
+
+        verify(repository, never()).save(any());
+    }
+}
