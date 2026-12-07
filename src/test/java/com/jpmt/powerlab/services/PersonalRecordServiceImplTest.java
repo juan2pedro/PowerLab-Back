@@ -14,11 +14,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,12 +53,14 @@ class PersonalRecordServiceImplTest {
     }
 
     @Test
-    void evaluate_insertsPr_whenHeaviestValidLiftBeatsStored() {
+    void evaluate_insertsPr_whenE1rmBeatsStored() {
+        WorkoutSet candidate = set(102.5, 1);
         when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
-                .thenReturn(List.of(set(102.5, 1)));
+                .thenReturn(List.of(candidate));
         when(metricsCalculator.isValidLift(any())).thenReturn(true);
-        when(repository.findTopByUser_IdAndExercise_IdOrderByWeightDesc(ATHLETE, EXERCISE))
-                .thenReturn(Optional.empty());
+        when(metricsCalculator.e1rm(eq(candidate), any(), any())).thenReturn(102.5);
+        when(repository.findByUser_IdAndExercise_IdOrderByDateDescIdDesc(ATHLETE, EXERCISE))
+                .thenReturn(List.of());
         when(userRepository.getReferenceById(ATHLETE)).thenReturn(User.builder().id(ATHLETE).build());
 
         service.evaluate(ATHLETE, EXERCISE);
@@ -72,12 +74,37 @@ class PersonalRecordServiceImplTest {
     }
 
     @Test
-    void evaluate_noInsert_whenNotBeaten() {
+    void evaluate_insertsPr_whenHigherRepSetBeatsSingleByE1rm() {
+        // 3x95 (e1RM 104) bate a un PR previo de 1x100 (e1RM 100): el peso crudo no lo captaría.
+        WorkoutSet tripleAt95 = set(95.0, 3);
+        WorkoutSet storedSingleAt100 = set(100.0, 1);
         when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
-                .thenReturn(List.of(set(100.0, 1)));
+                .thenReturn(List.of(tripleAt95));
         when(metricsCalculator.isValidLift(any())).thenReturn(true);
-        when(repository.findTopByUser_IdAndExercise_IdOrderByWeightDesc(ATHLETE, EXERCISE))
-                .thenReturn(Optional.of(PersonalRecord.builder().weight(110.0).build()));
+        when(metricsCalculator.e1rm(eq(tripleAt95), any(), any())).thenReturn(104.0);
+        when(metricsCalculator.e1rm(eq(storedSingleAt100), any(), any())).thenReturn(100.0);
+        when(repository.findByUser_IdAndExercise_IdOrderByDateDescIdDesc(ATHLETE, EXERCISE))
+                .thenReturn(List.of(PersonalRecord.builder().weight(100.0).sourceSet(storedSingleAt100).build()));
+        when(userRepository.getReferenceById(ATHLETE)).thenReturn(User.builder().id(ATHLETE).build());
+
+        service.evaluate(ATHLETE, EXERCISE);
+
+        ArgumentCaptor<PersonalRecord> captor = ArgumentCaptor.forClass(PersonalRecord.class);
+        verify(repository).save(captor.capture());
+        assertEquals(95.0, captor.getValue().getWeight()); // guarda la serie real (95x3), no el e1RM
+    }
+
+    @Test
+    void evaluate_noInsert_whenE1rmNotBeaten() {
+        WorkoutSet candidate = set(100.0, 1);
+        WorkoutSet storedSource = set(95.0, 3);
+        when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(candidate));
+        when(metricsCalculator.isValidLift(any())).thenReturn(true);
+        when(metricsCalculator.e1rm(eq(candidate), any(), any())).thenReturn(100.0);
+        when(metricsCalculator.e1rm(eq(storedSource), any(), any())).thenReturn(104.0);
+        when(repository.findByUser_IdAndExercise_IdOrderByDateDescIdDesc(ATHLETE, EXERCISE))
+                .thenReturn(List.of(PersonalRecord.builder().weight(95.0).sourceSet(storedSource).build()));
 
         service.evaluate(ATHLETE, EXERCISE);
 

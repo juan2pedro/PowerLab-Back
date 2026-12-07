@@ -3,6 +3,7 @@ package com.jpmt.powerlab.services;
 import com.jpmt.powerlab.exceptions.BadRequestException;
 import com.jpmt.powerlab.models.domain.*;
 import com.jpmt.powerlab.models.dto.metrics.*;
+import com.jpmt.powerlab.repositories.PersonalRecordRepository;
 import com.jpmt.powerlab.repositories.TrainingSetTemplateRepository;
 import com.jpmt.powerlab.repositories.WorkoutSessionRepository;
 import com.jpmt.powerlab.repositories.WorkoutSetRepository;
@@ -33,6 +34,8 @@ class MetricsServiceImplTest {
     @Mock
     private TrainingSetTemplateRepository setTemplateRepository;
     @Mock
+    private PersonalRecordRepository personalRecordRepository;
+    @Mock
     private MetricsCalculator metricsCalculator;
     @Mock
     private OneRepMaxProvider oneRepMaxProvider;
@@ -51,11 +54,13 @@ class MetricsServiceImplTest {
     @BeforeEach
     void setUp() {
         metricsService = new MetricsServiceImpl(workoutSetRepository, workoutSessionRepository, setTemplateRepository,
-                metricsCalculator, oneRepMaxProvider, bodyweightProvider, compLiftProvider, sexProvider,
-                currentUserProvider);
+                personalRecordRepository, metricsCalculator, oneRepMaxProvider, bodyweightProvider, compLiftProvider,
+                sexProvider, currentUserProvider);
 
         // Defaults sensatos para no tener que estubar todo en cada test; cada test sobreescribe lo que necesita.
         lenient().when(setTemplateRepository.findBySessionTemplateIdIn(any())).thenReturn(List.of());
+        lenient().when(personalRecordRepository.findByUser_IdAndExercise_IdOrderByDateDescIdDesc(any(), any()))
+                .thenReturn(List.of());
         lenient().when(workoutSetRepository.findForMetrics(any(), any(), any(), any(), any(), any())).thenReturn(List.of());
         lenient().when(workoutSessionRepository.findDatesByStatusIn(any(), any())).thenReturn(List.of());
         lenient().when(workoutSessionRepository.findByDateBetweenAndTrainingSessionTemplateIsNotNullAndOwnerId(any(), any(), any()))
@@ -371,13 +376,33 @@ class MetricsServiceImplTest {
         assertEquals(560.0, sbd.bestRealTotal());
         LiftSummary squat = sbd.lifts().stream().filter(l -> l.lift() == MainPattern.SQUAT).findFirst().orElseThrow();
         assertEquals(200.0, squat.bestSingle().weight());
-        assertEquals(210.0, squat.bestWeight());
         assertNull(squat.bestFailedSingle());
         assertEquals(391.3, sbd.dots());
     }
 
     @Test
-    void summary_sbd_failedSingleExcludedFromTotalAndBestWeight() {
+    void summary_sbd_competitionPrCountsInRealTotal() {
+        // En squat el mejor single de entreno es 200, pero hay un PR de competición de 215:
+        // el total debe usar 215, no el single de entreno.
+        stubLift(MainPattern.SQUAT, 1L, liftSets(1L, "Sentadilla", MainPattern.SQUAT, 200.0, 190.0));
+        stubLift(MainPattern.BENCH, 2L, liftSets(2L, "Press banca", MainPattern.BENCH, 120.0, 110.0));
+        stubLift(MainPattern.DEADLIFT, 3L, liftSets(3L, "Peso muerto", MainPattern.DEADLIFT, 240.0, 230.0));
+        when(personalRecordRepository.findByUser_IdAndExercise_IdOrderByDateDescIdDesc(1L, 1L))
+                .thenReturn(List.of(PersonalRecord.builder()
+                        .exercise(exercise(1L, "Sentadilla", MainPattern.SQUAT))
+                        .weight(215.0).context(PrContext.COMPETITION).date(LocalDate.now()).build()));
+        when(metricsCalculator.dots(575.0, 88.5, Sex.MALE)).thenReturn(400.0);
+
+        SbdSummary sbd = metricsService.summary(1L, null, null).sbd();
+
+        LiftSummary squat = sbd.lifts().stream().filter(l -> l.lift() == MainPattern.SQUAT).findFirst().orElseThrow();
+        assertEquals(215.0, squat.bestSingle().weight());
+        assertEquals(575.0, sbd.bestRealTotal());
+        assertEquals(400.0, sbd.dots());
+    }
+
+    @Test
+    void summary_sbd_failedSingleExcludedFromTotal() {
         Exercise squat = exercise(1L, "Sentadilla", MainPattern.SQUAT);
         WorkoutSession s = session(LocalDate.now().minusDays(7), null);
         List<WorkoutSet> squatSets = List.of(
@@ -392,7 +417,6 @@ class MetricsServiceImplTest {
         LiftSummary squatSummary = sbd.lifts().stream()
                 .filter(l -> l.lift() == MainPattern.SQUAT).findFirst().orElseThrow();
         assertEquals(200.0, squatSummary.bestSingle().weight());
-        assertEquals(200.0, squatSummary.bestWeight());
         assertEquals(220.0, squatSummary.bestFailedSingle().weight());
         assertEquals(560.0, sbd.bestRealTotal());
     }

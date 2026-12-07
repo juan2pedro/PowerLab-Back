@@ -3,6 +3,7 @@ package com.jpmt.powerlab.services;
 import com.jpmt.powerlab.exceptions.BadRequestException;
 import com.jpmt.powerlab.models.domain.*;
 import com.jpmt.powerlab.models.dto.metrics.*;
+import com.jpmt.powerlab.repositories.PersonalRecordRepository;
 import com.jpmt.powerlab.repositories.TrainingSetTemplateRepository;
 import com.jpmt.powerlab.repositories.WorkoutSessionRepository;
 import com.jpmt.powerlab.repositories.WorkoutSetRepository;
@@ -35,6 +36,7 @@ public class MetricsServiceImpl implements MetricsService {
     private final WorkoutSetRepository workoutSetRepository;
     private final WorkoutSessionRepository workoutSessionRepository;
     private final TrainingSetTemplateRepository setTemplateRepository;
+    private final PersonalRecordRepository personalRecordRepository;
     private final MetricsCalculator metricsCalculator;
     private final OneRepMaxProvider oneRepMaxProvider;
     private final BodyweightProvider bodyweightProvider;
@@ -45,6 +47,7 @@ public class MetricsServiceImpl implements MetricsService {
     public MetricsServiceImpl(WorkoutSetRepository workoutSetRepository,
                               WorkoutSessionRepository workoutSessionRepository,
                               TrainingSetTemplateRepository setTemplateRepository,
+                              PersonalRecordRepository personalRecordRepository,
                               MetricsCalculator metricsCalculator,
                               OneRepMaxProvider oneRepMaxProvider,
                               BodyweightProvider bodyweightProvider,
@@ -54,6 +57,7 @@ public class MetricsServiceImpl implements MetricsService {
         this.workoutSetRepository = workoutSetRepository;
         this.workoutSessionRepository = workoutSessionRepository;
         this.setTemplateRepository = setTemplateRepository;
+        this.personalRecordRepository = personalRecordRepository;
         this.metricsCalculator = metricsCalculator;
         this.oneRepMaxProvider = oneRepMaxProvider;
         this.bodyweightProvider = bodyweightProvider;
@@ -476,21 +480,40 @@ public class MetricsServiceImpl implements MetricsService {
             }
             List<WorkoutSet> sets = workoutSetRepository.findForMetrics(
                     EPOCH, today, List.of(resolved.exerciseId()), null, SetFilter.WORKING_SETS.setTypes(), athleteId);
-            if (sets.isEmpty()) {
+
+            // PRs externos (competición / declarados): singles reales que NO están logueados como
+            // series de entreno, así que el summary los perdería si solo mirase los sets.
+            List<PersonalRecord> externalPrs = personalRecordRepository
+                    .findByUser_IdAndExercise_IdOrderByDateDescIdDesc(athleteId, resolved.exerciseId()).stream()
+                    .filter(pr -> pr.getContext() == PrContext.COMPETITION || pr.getContext() == PrContext.DECLARED)
+                    .toList();
+
+            if (sets.isEmpty() && externalPrs.isEmpty()) {
                 continue;
             }
-            Exercise exercise = sets.get(0).getWorkoutEntry().getExercise();
 
-            Double bestWeight = sets.stream()
-                    .filter(metricsCalculator::isValidLift)
-                    .map(WorkoutSet::getWeight)
-                    .max(Double::compareTo).orElse(null);
-            Double bestE1rm = sets.stream()
+            Exercise exercise = !sets.isEmpty()
+                    ? sets.get(0).getWorkoutEntry().getExercise()
+                    : externalPrs.get(0).getExercise();
+
+            // Mejor single real = el más pesado entre el mejor single de entreno y los PR externos (1RM).
+            PrSetInfo externalSingle = externalPrs.stream()
+                    .filter(pr -> pr.getWeight() != null)
+                    .max(Comparator.comparingDouble(PersonalRecord::getWeight))
+                    .map(pr -> new PrSetInfo(round1(pr.getWeight()), 1, null, pr.getDate()))
+                    .orElse(null);
+            PrSetInfo bestSingle = heavier(bestValidSingle(sets), externalSingle);
+
+            // Mejor e1RM = entreno + PR externos (un single de competición es e1RM igual a su peso).
+            Double trainingE1rm = sets.stream()
                     .map(ws -> metricsCalculator.e1rm(ws, exercise, athleteId))
                     .filter(Objects::nonNull)
                     .max(Double::compareTo).orElse(null);
-            Double xBodyweight = (bestWeight == null || bodyweightKg == null || bodyweightKg == 0)
-                    ? null : round1(bestWeight / bodyweightKg);
+            Double externalE1rm = externalSingle == null ? null : externalSingle.weight();
+            Double bestE1rm = maxNullable(trainingE1rm, externalE1rm);
+
+            Double xBodyweight = (bestSingle == null || bodyweightKg == null || bodyweightKg == 0)
+                    ? null : round1(bestSingle.weight() / bodyweightKg);
 
             // El RM de referencia se configura sobre el comp lift; para un fallback por patrón no existe.
             Double referenceMax = resolved.configured()
@@ -499,15 +522,14 @@ public class MetricsServiceImpl implements MetricsService {
 
             lifts.add(new LiftSummary(lift, resolved.exerciseId(), exercise.getBaseName(), resolved.configured(),
                     referenceMax,
-                    bestWeight == null ? null : round1(bestWeight),
                     bestE1rm == null ? null : round1(bestE1rm),
                     xBodyweight,
-                    bestValidSingle(sets),
+                    bestSingle,
                     bestFailedSingle(sets)));
         }
 
-        // DOTS e IPF GL solo tienen sentido sobre un total de singles conseguidos, no sobre el
-        // peso más alto movido a cualquier repetición.
+        // DOTS e IPF GL solo tienen sentido sobre un total de singles reales (incluida competición),
+        // no sobre el peso más alto movido a cualquier repetición.
         Double bestRealTotal = sumIfComplete(lifts, l -> l.bestSingle() == null ? null : l.bestSingle().weight());
         Double bestE1rmTotal = sumIfComplete(lifts, LiftSummary::bestE1rm);
 
@@ -653,5 +675,26 @@ public class MetricsServiceImpl implements MetricsService {
 
     private static double round1(double value) {
         return Math.round(value * 10.0) / 10.0;
+    }
+
+    /** El single más pesado de los dos (cualquiera puede ser null). */
+    private PrSetInfo heavier(PrSetInfo a, PrSetInfo b) {
+        if (a == null || a.weight() == null) {
+            return b;
+        }
+        if (b == null || b.weight() == null) {
+            return a;
+        }
+        return b.weight() > a.weight() ? b : a;
+    }
+
+    private Double maxNullable(Double a, Double b) {
+        if (a == null) {
+            return b;
+        }
+        if (b == null) {
+            return a;
+        }
+        return Math.max(a, b);
     }
 }
