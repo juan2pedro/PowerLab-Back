@@ -11,6 +11,7 @@ public record PersonalRecordResponse(
         Long exerciseId,
         String exerciseName,
         Double valueKg,
+        Integer reps,
         LocalDate achievedOn,
         Double bodyweightKg,
         PrContext context,
