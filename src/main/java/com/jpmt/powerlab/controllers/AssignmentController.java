@@ -1,6 +1,7 @@
 package com.jpmt.powerlab.controllers;
 
 import com.jpmt.powerlab.models.domain.AssignmentStatus;
+import com.jpmt.powerlab.models.domain.PropagationMode;
 import com.jpmt.powerlab.models.dto.assignment.AssignmentRequest;
 import com.jpmt.powerlab.models.dto.assignment.AssignmentResponse;
 import com.jpmt.powerlab.services.AssignmentService;
@@ -53,5 +54,27 @@ public class AssignmentController {
     @Operation(summary = "Cancelar una asignacion (coach o atleta)")
     public AssignmentResponse cancel(@PathVariable Long id) {
         return assignmentService.cancel(id);
+    }
+
+    @PostMapping("/{id}/propagate")
+    @PreAuthorize("hasRole('COACH')")
+    @Operation(summary = "Propagar cambios del bloque maestro a una asignacion (coach)",
+            description = "Actualiza in-place la copia del atleta desde el bloque maestro. mode=FUTURE_ONLY (por " +
+                    "defecto) refresca solo los dias no ejecutados; mode=FULL re-prescribe tambien los ya ejecutados " +
+                    "(sin borrar lo que el atleta registro).")
+    public AssignmentResponse propagate(
+            @PathVariable Long id,
+            @RequestParam(required = false, defaultValue = "FUTURE_ONLY") PropagationMode mode) {
+        return assignmentService.propagate(id, mode);
+    }
+
+    @PostMapping("/propagate-block/{sourceBlockId}")
+    @PreAuthorize("hasRole('COACH')")
+    @Operation(summary = "Propagar cambios de un bloque maestro a TODOS sus atletas (coach)",
+            description = "Aplica la propagacion a todas las asignaciones vivas hechas a partir de ese bloque maestro.")
+    public List<AssignmentResponse> propagateBlock(
+            @PathVariable Long sourceBlockId,
+            @RequestParam(required = false, defaultValue = "FUTURE_ONLY") PropagationMode mode) {
+        return assignmentService.propagateFromBlock(sourceBlockId, mode);
     }
 }

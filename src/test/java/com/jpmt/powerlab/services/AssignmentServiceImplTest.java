@@ -30,6 +30,7 @@ class AssignmentServiceImplTest {
     @Mock private TrainingSessionTemplateRepository sessionTemplateRepository;
     @Mock private WorkoutSessionRepository workoutSessionRepository;
     @Mock private BlockCopier blockCopier;
+    @Mock private BlockPropagator blockPropagator;
     @Mock private AuthorizationService authorizationService;
     @Mock private CurrentUserProvider currentUserProvider;
 
@@ -146,5 +147,69 @@ class AssignmentServiceImplTest {
 
         assertTrue(assignmentService.nextWorkout(null).isEmpty());
         verify(sessionTemplateRepository, never()).findByBlock_IdOrderByWeekNumberAscDayIndexAsc(anyLong());
+    }
+
+    @Test
+    void propagate_liveAssignment_delegatesToPropagator() {
+        Block source = Block.builder().id(100L).name("Peaking").owner(coach()).build();
+        Block assigned = Block.builder().id(200L).name("Peaking").owner(athlete()).build();
+        BlockAssignment assignment = BlockAssignment.builder()
+                .id(50L).sourceBlock(source).assignedBlock(assigned)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.ACTIVE).build();
+
+        when(currentUserProvider.currentUserId()).thenReturn(COACH_ID);
+        when(assignmentRepository.findByIdAndAssignedBy_Id(50L, COACH_ID)).thenReturn(Optional.of(assignment));
+
+        AssignmentResponse response = assignmentService.propagate(50L, PropagationMode.FULL);
+
+        verify(blockPropagator).propagate(source, assigned, ATHLETE_ID, PropagationMode.FULL);
+        assertEquals(50L, response.id());
+    }
+
+    @Test
+    void propagate_cancelledAssignment_throwsBadRequest() {
+        Block source = Block.builder().id(100L).owner(coach()).build();
+        Block assigned = Block.builder().id(200L).owner(athlete()).build();
+        BlockAssignment assignment = BlockAssignment.builder()
+                .id(50L).sourceBlock(source).assignedBlock(assigned)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.CANCELLED).build();
+
+        when(currentUserProvider.currentUserId()).thenReturn(COACH_ID);
+        when(assignmentRepository.findByIdAndAssignedBy_Id(50L, COACH_ID)).thenReturn(Optional.of(assignment));
+
+        assertThrows(BadRequestException.class, () -> assignmentService.propagate(50L, PropagationMode.FULL));
+        verify(blockPropagator, never()).propagate(any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void propagateFromBlock_appliesToLiveAssignmentsOfThatBlockOnly() {
+        Block source = Block.builder().id(100L).name("Peaking").owner(coach()).build();
+        Block copyA = Block.builder().id(200L).owner(athlete()).build();
+        Block copyCancelled = Block.builder().id(201L).owner(athlete()).build();
+        Block otherSource = Block.builder().id(999L).owner(coach()).build();
+        Block copyOther = Block.builder().id(202L).owner(athlete()).build();
+
+        BlockAssignment live = BlockAssignment.builder()
+                .id(1L).sourceBlock(source).assignedBlock(copyA)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.ACTIVE).build();
+        BlockAssignment cancelled = BlockAssignment.builder()
+                .id(2L).sourceBlock(source).assignedBlock(copyCancelled)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.CANCELLED).build();
+        BlockAssignment otherBlock = BlockAssignment.builder()
+                .id(3L).sourceBlock(otherSource).assignedBlock(copyOther)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.ACTIVE).build();
+
+        when(currentUserProvider.currentUserId()).thenReturn(COACH_ID);
+        when(blockRepository.findByIdAndOwner_Id(100L, COACH_ID)).thenReturn(Optional.of(source));
+        when(assignmentRepository.findByAssignedBy_Id(COACH_ID))
+                .thenReturn(List.of(live, cancelled, otherBlock));
+
+        List<AssignmentResponse> result = assignmentService.propagateFromBlock(100L, PropagationMode.FUTURE_ONLY);
+
+        // Solo la asignacion viva de ESE bloque maestro.
+        assertEquals(1, result.size());
+        assertEquals(1L, result.get(0).id());
+        verify(blockPropagator).propagate(source, copyA, ATHLETE_ID, PropagationMode.FUTURE_ONLY);
+        verify(blockPropagator, times(1)).propagate(any(), any(), anyLong(), any());
     }
 }

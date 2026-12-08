@@ -1,6 +1,7 @@
 package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.models.domain.AssignmentStatus;
+import com.jpmt.powerlab.models.domain.PropagationMode;
 import com.jpmt.powerlab.models.dto.assignment.AssignmentRequest;
 import com.jpmt.powerlab.models.dto.assignment.AssignmentResponse;
 import com.jpmt.powerlab.models.dto.assignment.NextWorkoutResponse;
@@ -21,6 +22,12 @@ public interface AssignmentService {
 
     /** Coach o atleta: cancela una asignacion viva. */
     AssignmentResponse cancel(Long id);
+
+    /** Coach: propaga (in-place) los cambios del bloque maestro a la copia de una asignacion viva. */
+    AssignmentResponse propagate(Long assignmentId, PropagationMode mode);
+
+    /** Coach: propaga a TODAS las asignaciones vivas hechas a partir de un bloque maestro suyo. */
+    List<AssignmentResponse> propagateFromBlock(Long sourceBlockId, PropagationMode mode);
 
     /**
      * Siguiente dia no ejecutado del bloque asignado ACTIVE del atleta, en orden
