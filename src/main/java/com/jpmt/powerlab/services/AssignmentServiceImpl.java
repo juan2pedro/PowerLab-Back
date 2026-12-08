@@ -29,6 +29,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final TrainingSessionTemplateRepository sessionTemplateRepository;
     private final WorkoutSessionRepository workoutSessionRepository;
     private final BlockCopier blockCopier;
+    private final BlockPropagator blockPropagator;
     private final AuthorizationService authorizationService;
     private final CurrentUserProvider currentUserProvider;
 
@@ -38,6 +39,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                                  TrainingSessionTemplateRepository sessionTemplateRepository,
                                  WorkoutSessionRepository workoutSessionRepository,
                                  BlockCopier blockCopier,
+                                 BlockPropagator blockPropagator,
                                  AuthorizationService authorizationService,
                                  CurrentUserProvider currentUserProvider) {
         this.assignmentRepository = assignmentRepository;
@@ -46,6 +48,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         this.sessionTemplateRepository = sessionTemplateRepository;
         this.workoutSessionRepository = workoutSessionRepository;
         this.blockCopier = blockCopier;
+        this.blockPropagator = blockPropagator;
         this.authorizationService = authorizationService;
         this.currentUserProvider = currentUserProvider;
     }
@@ -115,6 +118,38 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
         assignment.setStatus(AssignmentStatus.CANCELLED);
         return toResponse(assignmentRepository.save(assignment));
+    }
+
+    @Override
+    public AssignmentResponse propagate(Long assignmentId, PropagationMode mode) {
+        Long coachId = currentUserProvider.currentUserId();
+        BlockAssignment assignment = assignmentRepository.findByIdAndAssignedBy_Id(assignmentId, coachId)
+                .orElseThrow(() -> new ResourceNotFoundException("BlockAssignment", "id", assignmentId));
+        if (!LIVE_STATUSES.contains(assignment.getStatus())) {
+            throw new BadRequestException("Solo se puede propagar a una asignacion viva.");
+        }
+        blockPropagator.propagate(assignment.getSourceBlock(), assignment.getAssignedBlock(),
+                assignment.getAthlete().getId(), mode);
+        return toResponse(assignment);
+    }
+
+    @Override
+    public List<AssignmentResponse> propagateFromBlock(Long sourceBlockId, PropagationMode mode) {
+        Long coachId = currentUserProvider.currentUserId();
+        // El bloque maestro debe ser del coach; si no, 404 (no revelar bloques ajenos).
+        Block source = blockRepository.findByIdAndOwner_Id(sourceBlockId, coachId)
+                .orElseThrow(() -> new ResourceNotFoundException("Block", "id", sourceBlockId));
+
+        List<BlockAssignment> live = assignmentRepository.findByAssignedBy_Id(coachId).stream()
+                .filter(a -> a.getSourceBlock().getId().equals(sourceBlockId))
+                .filter(a -> LIVE_STATUSES.contains(a.getStatus()))
+                .toList();
+
+        for (BlockAssignment assignment : live) {
+            blockPropagator.propagate(source, assignment.getAssignedBlock(),
+                    assignment.getAthlete().getId(), mode);
+        }
+        return live.stream().map(this::toResponse).toList();
     }
 
     @Override

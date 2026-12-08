@@ -60,30 +60,35 @@ public class BlockCopier {
 
         Map<Long, TrainingSessionTemplate> sessionBySourceId = new HashMap<>();
         for (TrainingSessionTemplate sourceSession : sourceSessions) {
-            TrainingSessionTemplate sessionCopy = TrainingSessionTemplate.builder()
-                    .block(copy)
-                    .weekNumber(sourceSession.getWeekNumber())
-                    .dayIndex(sourceSession.getDayIndex())
-                    .conjugatedDayType(sourceSession.getConjugatedDayType())
-                    .notes(sourceSession.getNotes())
-                    .build();
-            sessionBySourceId.put(sourceSession.getId(), sessionCopy);
+            sessionBySourceId.put(sourceSession.getId(), newDay(sourceSession, copy));
         }
         sessionTemplateRepository.saveAll(sessionBySourceId.values());
 
         List<TrainingSetTemplate> sourceSets =
                 setTemplateRepository.findBySessionTemplate_IdIn(sessionBySourceId.keySet());
         List<TrainingSetTemplate> setCopies = sourceSets.stream()
-                .map(sourceSet -> copySet(sourceSet, sessionBySourceId.get(sourceSet.getSessionTemplate().getId())))
+                .map(sourceSet -> newSet(sourceSet, sessionBySourceId.get(sourceSet.getSessionTemplate().getId())))
                 .toList();
         setTemplateRepository.saveAll(setCopies);
 
         return copy;
     }
 
-    private TrainingSetTemplate copySet(TrainingSetTemplate source, TrainingSessionTemplate sessionCopy) {
+    /** Dia nuevo (sin id) colgando de {@code targetBlock}, con los datos de {@code source}. */
+    public TrainingSessionTemplate newDay(TrainingSessionTemplate source, Block targetBlock) {
+        return TrainingSessionTemplate.builder()
+                .block(targetBlock)
+                .weekNumber(source.getWeekNumber())
+                .dayIndex(source.getDayIndex())
+                .conjugatedDayType(source.getConjugatedDayType())
+                .notes(source.getNotes())
+                .build();
+    }
+
+    /** Set nuevo (sin id) colgando de {@code targetDay}, con todos los targets de {@code source}. */
+    public TrainingSetTemplate newSet(TrainingSetTemplate source, TrainingSessionTemplate targetDay) {
         return TrainingSetTemplate.builder()
-                .sessionTemplate(sessionCopy)
+                .sessionTemplate(targetDay)
                 .exercise(source.getExercise())
                 .referenceExercise(source.getReferenceExercise())
                 .slotCode(source.getSlotCode())
