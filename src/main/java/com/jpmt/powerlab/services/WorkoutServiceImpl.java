@@ -318,10 +318,10 @@ public class WorkoutServiceImpl implements WorkoutService {
                                 resolvedSourceTemplateId))
                 .findFirst()
                 .orElseGet(() -> {
+                    // Sin notes: las del template son indicaciones del coach; las del entry, sensaciones del atleta.
                     WorkoutEntry newEntry = WorkoutEntry.builder()
                             .session(session)
                             .exercise(matchingSetTemplate.getExercise())
-                            .notes(matchingSetTemplate.getNotes())
                             .displayOrder(matchingSetTemplate.getDisplayOrder())
                             .sourceTemplate(matchingSetTemplate)
                             .build();
@@ -374,31 +374,36 @@ public class WorkoutServiceImpl implements WorkoutService {
 
     @Transactional(readOnly = true)
     public WorkoutDayResponse loadFullDay(WorkoutSession workoutSession, Long templateId) {
-        Map<Long, PrescribedWeightResolver.ResolvedPrescription> resolvedWeights = Map.of();
+        TrainingSessionTemplate fullTemplate = null;
         if (templateId != null) {
-            TrainingSessionTemplate fullTemplate = templateRepository.findByIdOrderByDisplayOrder(templateId)
+            fullTemplate = templateRepository.findByIdOrderByDisplayOrder(templateId)
                     .orElseThrow(() -> new ResourceNotFoundException("TrainingSessionTemplate", "id", templateId));
             workoutSession.setTrainingSessionTemplate(fullTemplate);
+        }
+
+        // Adjuntamos las series ejecutadas antes de resolver: DAILY_TOP toma su base del tope ya
+        // registrado hoy, así que el resolver necesita ver la ejecución de la sesión.
+        if (!workoutSession.getEntries().isEmpty()) {
+            List<Long> entryIds = workoutSession.getEntries().stream().map(WorkoutEntry::getId).toList();
+            List<WorkoutSet> allSets = workoutSetRepository.findByWorkoutEntryIdIn(entryIds);
+
+            Map<Long, List<WorkoutSet>> setsByEntryId = allSets.stream()
+                    .collect(Collectors.groupingBy(s -> s.getWorkoutEntry().getId()));
+
+            for (WorkoutEntry entry : workoutSession.getEntries()) {
+                LinkedHashSet<WorkoutSet> orderedSets = setsByEntryId
+                        .getOrDefault(entry.getId(), List.of()).stream()
+                        .sorted(Comparator.comparingInt(s -> s.getSequenceNumber() == null ? 0 : s.getSequenceNumber()))
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
+
+                entry.setSets(orderedSets);
+            }
+        }
+
+        Map<Long, PrescribedWeightResolver.ResolvedPrescription> resolvedWeights = Map.of();
+        if (fullTemplate != null) {
             resolvedWeights = prescribedWeightResolver.resolveAll(fullTemplate.getTrainingSets(),
-                    workoutSession.getOwner().getId(), workoutSession.getDate());
-        }
-
-        if( workoutSession.getEntries().isEmpty()){
-            return workoutSessionMapper.toDayResponse(workoutSession, resolvedWeights);
-        }
-        List<Long> entryIds = workoutSession.getEntries().stream().map(WorkoutEntry::getId).toList();
-        List<WorkoutSet> allSets = workoutSetRepository.findByWorkoutEntryIdIn(entryIds);
-
-        Map<Long, List<WorkoutSet>> setsByEntryId = allSets.stream()
-                .collect(Collectors.groupingBy(s -> s.getWorkoutEntry().getId()));
-
-        for (WorkoutEntry entry : workoutSession.getEntries()) {
-            LinkedHashSet<WorkoutSet> orderedSets = setsByEntryId
-                    .getOrDefault(entry.getId(), List.of()).stream()
-                    .sorted(Comparator.comparingInt(s -> s.getSequenceNumber() == null ? 0 : s.getSequenceNumber()))
-                    .collect(Collectors.toCollection(LinkedHashSet::new));
-
-            entry.setSets(orderedSets);
+                    workoutSession.getOwner().getId(), workoutSession.getDate(), workoutSession);
         }
         return workoutSessionMapper.toDayResponse(workoutSession, resolvedWeights);
     }

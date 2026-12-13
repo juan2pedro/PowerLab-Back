@@ -32,9 +32,11 @@ public class WorkoutSet {
     @Column(name = "set_number", nullable = false)
     private Integer sequenceNumber;
 
+    @Min(0)
     @Column(name = "reps", nullable = false)
     private Integer reps;
 
+    @Min(0)
     @Column(name = "weight")
     private Double weight;
 

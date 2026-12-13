@@ -1,6 +1,7 @@
 package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.models.domain.TrainingSetTemplate;
+import com.jpmt.powerlab.models.domain.WorkoutSession;
 
 import java.time.LocalDate;
 import java.util.Collection;
@@ -19,12 +20,19 @@ public interface PrescribedWeightResolver {
      * @return mapa {@code idDelSet → prescripción resuelta}. Solo incluye los sets con algún
      * valor resuelto; se omiten los que no tienen nada que resolver (sin intensidad porcentual
      * ni bandas, o cuya fuente de referencia aún no está implementada).
-     */
-    /**
      * @param asOf fecha a la que se resuelve el RM de referencia (carry-forward). En ejecución es la
      *             fecha de la sesión; al previsualizar una plantilla en biblioteca, hoy.
+     * @param executionContext sesión del día en ejecución, necesaria para las fuentes que dependen de
+     *             lo ya ejecutado (p.ej. {@code DAILY_TOP}). {@code null} al previsualizar en biblioteca:
+     *             las fuentes dependientes de ejecución quedan sin resolver.
      */
-    Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf);
+    Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf,
+                                               WorkoutSession executionContext);
+
+    /** Atajo sin contexto de ejecución (preview de biblioteca). */
+    default Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf) {
+        return resolveAll(sets, athleteId, asOf, null);
+    }
 
     /** Atajo: resuelve con el RM vigente hoy. */
     default Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId) {
