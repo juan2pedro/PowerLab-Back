@@ -7,6 +7,7 @@ import com.jpmt.powerlab.models.dto.workoutsession.WorkoutDayResponse;
 import com.jpmt.powerlab.models.dto.workoutsession.WorkoutSessionDetailResponse;
 import com.jpmt.powerlab.models.dto.workoutsession.WorkoutSessionRequest;
 import com.jpmt.powerlab.models.dto.workoutsession.WorkoutSessionSummaryResponse;
+import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetWithExerciseRequest;
 import com.jpmt.powerlab.models.mappers.WorkoutEntryMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSessionMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSetMapper;
@@ -293,5 +294,24 @@ class WorkoutServiceTest {
 
         Optional<WorkoutDayResponse> found = workoutService.findFullDayByDate(today);
         assertTrue(found.isEmpty());
+    }
+
+    @Test
+    void addSetByExerciseDoesNotCopyTemplateNotesIntoNewEntry() {
+        Exercise exercise = Exercise.builder().id(7L).build();
+        TrainingSetTemplate setTemplate = TrainingSetTemplate.builder().id(3L).exercise(exercise).notes("coach notes").displayOrder(1).build();
+        TrainingSessionTemplate template = TrainingSessionTemplate.builder().id(1L).trainingSets(List.of(setTemplate)).build();
+        WorkoutSession session = WorkoutSession.builder().id(1L).trainingSessionTemplate(template).build();
+
+        when(workoutSessionRepository.findByIdAndOwnerId(1L, OWNER_ID)).thenReturn(Optional.of(session));
+        when(templateRepository.findByIdOrderByDisplayOrder(1L)).thenReturn(Optional.of(template));
+        when(entryRepository.save(any(WorkoutEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(workoutSetRepository.save(any(WorkoutSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        workoutService.addSetByExercise(1L, new WorkoutSetWithExerciseRequest(7L, null, 1, 8, 50.0, 6.0, SetType.WORKING));
+
+        WorkoutEntry created = session.getEntries().getFirst();
+        assertNull(created.getNotes());
+        assertEquals("coach notes", created.getSourceTemplate().getNotes());
     }
 }

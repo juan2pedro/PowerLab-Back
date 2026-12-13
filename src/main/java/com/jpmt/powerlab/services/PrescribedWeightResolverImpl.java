@@ -1,9 +1,6 @@
 package com.jpmt.powerlab.services;
 
-import com.jpmt.powerlab.models.domain.IntensityType;
-import com.jpmt.powerlab.models.domain.MainPattern;
-import com.jpmt.powerlab.models.domain.ReferenceSource;
-import com.jpmt.powerlab.models.domain.TrainingSetTemplate;
+import com.jpmt.powerlab.models.domain.*;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -17,21 +14,25 @@ public class PrescribedWeightResolverImpl implements PrescribedWeightResolver {
 
     private final OneRepMaxProvider oneRepMaxProvider;
     private final CompLiftProvider compLiftProvider;
+    private final DailyTopProvider dailyTopProvider;
 
     public PrescribedWeightResolverImpl(OneRepMaxProvider oneRepMaxProvider,
-                                        CompLiftProvider compLiftProvider) {
+                                        CompLiftProvider compLiftProvider,
+                                        DailyTopProvider dailyTopProvider) {
         this.oneRepMaxProvider = oneRepMaxProvider;
         this.compLiftProvider = compLiftProvider;
+        this.dailyTopProvider = dailyTopProvider;
     }
 
     @Override
-    public Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf) {
+    public Map<Long, ResolvedPrescription> resolveAll(Collection<TrainingSetTemplate> sets, Long athleteId, LocalDate asOf,
+                                                      WorkoutSession executionContext) {
         Map<Long, ResolvedPrescription> result = new HashMap<>();
         for (TrainingSetTemplate set : sets) {
             if (set.getId() == null) {
                 continue;
             }
-            Optional<Double> base = referenceBase(set, athleteId, asOf);
+            Optional<Double> base = referenceBase(set, athleteId, asOf, executionContext);
             ResolvedPrescription resolved = new ResolvedPrescription(
                     resolveWeight(set, base),
                     resolveBand(set.getTargetResistanceMinPct(), base),
@@ -43,9 +44,14 @@ public class PrescribedWeightResolverImpl implements PrescribedWeightResolver {
         return result;
     }
 
+    /** Tipos de intensidad porcentual cuya base sabemos resolver hoy. {@code PERCENTAGE_ERM} aún no. */
+    private boolean resolvesBarWeight(IntensityType type) {
+        return type == IntensityType.PERCENTAGE_1RM || type == IntensityType.PERCENTAGE_DIALY_TOP;
+    }
+
     /** Peso de barra desde la intensidad porcentual. No se resuelve si hay peso fijo explícito. */
     private Double resolveWeight(TrainingSetTemplate set, Optional<Double> base) {
-        if (set.getTargetWeight() != null || set.getTargetIntensityType() != IntensityType.PERCENTAGE_1RM) {
+        if (set.getTargetWeight() != null || !resolvesBarWeight(set.getTargetIntensityType())) {
             return null;
         }
         return base.map(b -> applyPct(b, set.getTargetIntensityMin())).orElse(null);
@@ -65,13 +71,30 @@ public class PrescribedWeightResolverImpl implements PrescribedWeightResolver {
     }
 
     /**
-     * Valor base en kg sobre el que se aplican los porcentajes. Hoy la única fuente implementada es
-     * el 1RM de referencia del atleta; cuando entren otras (ERM, top del día, ejecución exacta de la
-     * semana anterior, por slot code) este método pasa a un switch por fuente sin tocar {@link #applyPct}.
+     * Valor base en kg sobre el que se aplican los porcentajes, según el {@link IntensityType} del set.
+     * {@code PERCENTAGE_DIALY_TOP} toma el tope ya ejecutado hoy (solo resoluble en ejecución); el resto
+     * ({@code PERCENTAGE_1RM} y las bandas de cualquier tipo) toma el 1RM de referencia del atleta.
      */
-    private Optional<Double> referenceBase(TrainingSetTemplate set, Long athleteId, LocalDate asOf) {
+    private Optional<Double> referenceBase(TrainingSetTemplate set, Long athleteId, LocalDate asOf, WorkoutSession ctx) {
+        if (set.getTargetIntensityType() == IntensityType.PERCENTAGE_DIALY_TOP) {
+            return dailyTopBase(set, ctx);
+        }
         return referenceExerciseId(set, athleteId)
                 .flatMap(exerciseId -> oneRepMaxProvider.referenceMax(athleteId, exerciseId, asOf));
+    }
+
+    /**
+     * Tope del día: primero por slot ({@code referenceSlotCode} o, si no, el {@code slotCode} del propio
+     * set); si ese slot aún no tiene nada ejecutado, cae al tope del propio ejercicio pautado.
+     */
+    private Optional<Double> dailyTopBase(TrainingSetTemplate set, WorkoutSession ctx) {
+        SlotCode slot = set.getReferenceSlotCode() != null ? set.getReferenceSlotCode() : set.getSlotCode();
+        Optional<Double> bySlot = dailyTopProvider.topKg(ctx, slot);
+        if (bySlot.isPresent()) {
+            return bySlot;
+        }
+        Long exerciseId = set.getExercise() != null ? set.getExercise().getId() : null;
+        return dailyTopProvider.topKgByExercise(ctx, exerciseId);
     }
 
     /**
