@@ -2,7 +2,8 @@ package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.exceptions.BadRequestException;
 import com.jpmt.powerlab.exceptions.ResourceNotFoundException;
-import com.jpmt.powerlab.models.domain.*;
+import com.jpmt.powerlab.models.domain.Exercise;
+import com.jpmt.powerlab.models.domain.WorkoutEntry;
 import com.jpmt.powerlab.models.dto.exercise.LastExerciseResponse;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryCreateRequest;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryResponse;
@@ -17,7 +18,6 @@ import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetWithExerciseRequest;
 import com.jpmt.powerlab.models.mappers.WorkoutEntryMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSessionMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSetMapper;
-import com.jpmt.powerlab.repositories.*;
 import com.jpmt.powerlab.security.CurrentUserProvider;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
@@ -25,7 +25,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -71,7 +70,7 @@ public class WorkoutServiceImpl implements WorkoutService {
     }
 
     /**
-     * Tras loguear/editar una serie: reevalúa el PR real (hecho, se registra solo) y la propuesta de
+     * Tras loguear/editar/borrar una serie: reevalúa el PR real (hecho, se registra solo) y la propuesta de
      * subida del RM de referencia (decisión que resuelve el coach). No-op si no hay ejercicio.
      */
     private void evaluateRecords(Long ownerId, Long exerciseId) {
@@ -206,10 +205,14 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!sessionRepository.existsByIdAndOwner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutSession", "id", id);
-        }
-        sessionRepository.deleteById(id);
+        WorkoutSession session = sessionRepository.findByIdAndOwnerId(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutSession", "id", id));
+        Set<Long> exerciseIds = session.getEntries().stream()
+                .map(entry -> entry.getExercise().getId())
+                .collect(Collectors.toSet());
+
+        sessionRepository.delete(session);
+        exerciseIds.forEach(exerciseId -> evaluateRecords(ownerId, exerciseId));
     }
 
     @Transactional
@@ -252,10 +255,12 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutEntryById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!entryRepository.existsByIdAndSession_Owner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutEntry", "id", id);
-        }
-        entryRepository.deleteById(id);
+        WorkoutEntry entry = entryRepository.findByIdAndSession_Owner_Id(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutEntry", "id", id));
+        Long exerciseId = entry.getExercise().getId();
+
+        entryRepository.delete(entry);
+        evaluateRecords(ownerId, exerciseId);
     }
 
     @Transactional(readOnly = true)
@@ -364,10 +369,12 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutSetById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!workoutSetRepository.existsByIdAndWorkoutEntry_Session_Owner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutSet", "id", id);
-        }
-        workoutSetRepository.deleteById(id);
+        WorkoutSet set = workoutSetRepository.findByIdAndWorkoutEntry_Session_Owner_Id(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutSet", "id", id));
+        Long exerciseId = set.getWorkoutEntry().getExercise().getId();
+
+        workoutSetRepository.delete(set);
+        evaluateRecords(ownerId, exerciseId);
     }
 
 

@@ -1,9 +1,7 @@
 package com.jpmt.powerlab.models.domain;
 
-import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import lombok.*;
 
 @Entity
 @Table(name = "exercise")
@@ -69,5 +67,8 @@ public class Exercise {
 
     @Column(name = "notes", length = 500)
     private String notes;
+
+    @Column(name = "demo_video_url", length = 500)
+    private String demoVideoUrl;
 
 }
