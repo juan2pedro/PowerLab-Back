@@ -266,6 +266,7 @@ class WorkoutServiceTest {
                 null,
                 null,
                 null,
+                null,
                 null
         );
         List<WorkoutDayResponse.WorkoutDayEntry> entry = Collections.singletonList(new WorkoutDayResponse.WorkoutDayEntry(

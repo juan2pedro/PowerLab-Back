@@ -1,6 +1,6 @@
 package com.jpmt.powerlab.models.dto.exercise;
 
-import com.jpmt.powerlab.models.domain.*;
+import com.jpmt.powerlab.validation.VideoUrl;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,6 +25,9 @@ public record ExerciseRequest(
         Boolean unilateral,
         MeasurementType measurementType,
         LoadMode loadMode,
-        String notes
+        String notes,
+        @Schema(description = "Enlace al video de tecnica del ejercicio", example = "https://youtu.be/jbuUKTgmUoY")
+        @VideoUrl
+        String demoVideoUrl
 ) {
 }

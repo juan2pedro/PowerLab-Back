@@ -106,6 +106,4 @@ public interface WorkoutSetRepository extends JpaRepository<WorkoutSet, Long> {
 
     // WorkoutSet no tiene dueno propio: se deriva via workoutEntry.session.owner.
     Optional <WorkoutSet> findByIdAndWorkoutEntry_Session_Owner_Id(Long id, Long ownerId);
-
-    boolean existsByIdAndWorkoutEntry_Session_Owner_Id(Long id, Long ownerId);
 }

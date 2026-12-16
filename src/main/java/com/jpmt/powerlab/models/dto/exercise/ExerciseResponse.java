@@ -1,7 +1,5 @@
 package com.jpmt.powerlab.models.dto.exercise;
 
-import com.jpmt.powerlab.models.domain.*;
-
 /**
  * DTO response para Exercise
  */
@@ -19,7 +17,8 @@ public record ExerciseResponse(
         Boolean unilateral,
         MeasurementType measurementType,
         LoadMode loadMode,
-        String notes
+        String notes,
+        String demoVideoUrl
 ) {
 }
 

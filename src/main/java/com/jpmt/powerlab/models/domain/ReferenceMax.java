@@ -1,7 +1,7 @@
 package com.jpmt.powerlab.models.domain;
 
-import jakarta.persistence.*;
-import lombok.*;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -50,11 +50,13 @@ public class ReferenceMax {
     /** Trazabilidad opcional a la serie que lo originó (cuando vino de una propuesta). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "origin_set_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
     private WorkoutSet originSet;
 
     /** Trazabilidad opcional al PR declarado/competición que lo originó. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "origin_pr_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
     private PersonalRecord originPr;
 
     @Column(name = "note", length = 255)
