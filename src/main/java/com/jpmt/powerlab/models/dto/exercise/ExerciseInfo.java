@@ -16,6 +16,8 @@ public record ExerciseInfo(
         String implement,
         String setup,
         String stance,
-        String grip
+        String grip,
+        /** Enlace al video de tecnica del ejercicio: el workout lo muestra en los sets pautados. */
+        String demoVideoUrl
 ) {
 }

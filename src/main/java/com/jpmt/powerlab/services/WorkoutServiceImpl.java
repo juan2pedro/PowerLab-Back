@@ -2,8 +2,7 @@ package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.exceptions.BadRequestException;
 import com.jpmt.powerlab.exceptions.ResourceNotFoundException;
-import com.jpmt.powerlab.models.domain.Exercise;
-import com.jpmt.powerlab.models.domain.WorkoutEntry;
+import com.jpmt.powerlab.models.domain.*;
 import com.jpmt.powerlab.models.dto.exercise.LastExerciseResponse;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryCreateRequest;
 import com.jpmt.powerlab.models.dto.workoutentry.WorkoutEntryResponse;
@@ -18,6 +17,7 @@ import com.jpmt.powerlab.models.dto.workoutset.WorkoutSetWithExerciseRequest;
 import com.jpmt.powerlab.models.mappers.WorkoutEntryMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSessionMapper;
 import com.jpmt.powerlab.models.mappers.WorkoutSetMapper;
+import com.jpmt.powerlab.repositories.*;
 import com.jpmt.powerlab.security.CurrentUserProvider;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service

@@ -1,5 +1,6 @@
 package com.jpmt.powerlab.models.dto.exercise;
 
+import com.jpmt.powerlab.models.domain.*;
 import com.jpmt.powerlab.validation.VideoUrl;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
