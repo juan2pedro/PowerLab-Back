@@ -44,6 +44,7 @@ public class WorkoutServiceImpl implements WorkoutService {
     private final CurrentUserProvider currentUserProvider;
     private final PersonalRecordService personalRecordService;
     private final ReferenceMaxProposalService referenceMaxProposalService;
+    private final AssignmentService assignmentService;
 
     public WorkoutServiceImpl(WorkoutSessionRepository sessionRepository,
                               WorkoutEntryRepository entryRepository,
@@ -54,7 +55,8 @@ public class WorkoutServiceImpl implements WorkoutService {
                               WorkoutEntryMapper entryMapper, WorkoutSetMapper workoutSetMapper,
                               PrescribedWeightResolver prescribedWeightResolver, CurrentUserProvider currentUserProvider,
                               PersonalRecordService personalRecordService,
-                              ReferenceMaxProposalService referenceMaxProposalService) {
+                              ReferenceMaxProposalService referenceMaxProposalService,
+                              AssignmentService assignmentService) {
         this.sessionRepository = sessionRepository;
         this.entryRepository = entryRepository;
         this.templateRepository = templateRepository;
@@ -68,10 +70,19 @@ public class WorkoutServiceImpl implements WorkoutService {
         this.currentUserProvider = currentUserProvider;
         this.personalRecordService = personalRecordService;
         this.referenceMaxProposalService = referenceMaxProposalService;
+        this.assignmentService = assignmentService;
     }
 
     /**
-     * Tras loguear/editar una serie: reevalúa el PR real (hecho, se registra solo) y la propuesta de
+     * Si el workout recien creado agota el bloque asignado ACTIVE del atleta (ya no quedan dias por
+     * ejecutar), la asignacion pasa a COMPLETED. No-op para workouts libres o bloques sin terminar.
+     */
+    private void completeAssignmentIfFinished() {
+        assignmentService.completeActiveAssignmentIfFinished(currentUserProvider.currentUserId());
+    }
+
+    /**
+     * Tras loguear/editar/borrar una serie: reevalúa el PR real (hecho, se registra solo) y la propuesta de
      * subida del RM de referencia (decisión que resuelve el coach). No-op si no hay ejercicio.
      */
     private void evaluateRecords(Long ownerId, Long exerciseId) {
@@ -97,6 +108,9 @@ public class WorkoutServiceImpl implements WorkoutService {
         }
 
         WorkoutSession saved = sessionRepository.save(session);
+        if (saved.getTrainingSessionTemplate() != null) {
+            completeAssignmentIfFinished();
+        }
         return workoutSessionMapper.toDetailResponse(saved);
     }
 
@@ -113,6 +127,7 @@ public class WorkoutServiceImpl implements WorkoutService {
         session.setOwner(currentUserProvider.currentUser());
 
         WorkoutSession saved = sessionRepository.save(session);
+        completeAssignmentIfFinished();
         return workoutSessionMapper.toDetailResponse(saved);
     }
 
@@ -206,10 +221,14 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!sessionRepository.existsByIdAndOwner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutSession", "id", id);
-        }
-        sessionRepository.deleteById(id);
+        WorkoutSession session = sessionRepository.findByIdAndOwnerId(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutSession", "id", id));
+        Set<Long> exerciseIds = session.getEntries().stream()
+                .map(entry -> entry.getExercise().getId())
+                .collect(Collectors.toSet());
+
+        sessionRepository.delete(session);
+        exerciseIds.forEach(exerciseId -> evaluateRecords(ownerId, exerciseId));
     }
 
     @Transactional
@@ -252,10 +271,12 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutEntryById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!entryRepository.existsByIdAndSession_Owner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutEntry", "id", id);
-        }
-        entryRepository.deleteById(id);
+        WorkoutEntry entry = entryRepository.findByIdAndSession_Owner_Id(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutEntry", "id", id));
+        Long exerciseId = entry.getExercise().getId();
+
+        entryRepository.delete(entry);
+        evaluateRecords(ownerId, exerciseId);
     }
 
     @Transactional(readOnly = true)
@@ -364,10 +385,12 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public void deleteWorkoutSetById(Long id) {
         Long ownerId = currentUserProvider.currentUserId();
-        if (!workoutSetRepository.existsByIdAndWorkoutEntry_Session_Owner_Id(id, ownerId)) {
-            throw new ResourceNotFoundException("WorkoutSet", "id", id);
-        }
-        workoutSetRepository.deleteById(id);
+        WorkoutSet set = workoutSetRepository.findByIdAndWorkoutEntry_Session_Owner_Id(id, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkoutSet", "id", id));
+        Long exerciseId = set.getWorkoutEntry().getExercise().getId();
+
+        workoutSetRepository.delete(set);
+        evaluateRecords(ownerId, exerciseId);
     }
 
 

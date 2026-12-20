@@ -34,8 +34,6 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
 
     boolean existsByDateAndOwner_Id(LocalDate date, Long ownerId);
 
-    boolean existsByIdAndOwner_Id(Long id, Long ownerId);
-
     @Query("SELECT DISTINCT ws FROM WorkoutSession ws " +
             "LEFT JOIN FETCH ws.entries e " +
             "WHERE ws.owner.id = :ownerId " +

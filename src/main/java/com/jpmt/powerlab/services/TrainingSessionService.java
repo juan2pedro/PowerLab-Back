@@ -1,5 +1,6 @@
 package com.jpmt.powerlab.services;
 
+import com.jpmt.powerlab.models.dto.block.CopyWeekRequest;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.SetOrderRequest;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.TrainingSessionTemplateDetailResponse;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.TrainingSessionTemplateRequest;
@@ -37,4 +38,9 @@ public interface TrainingSessionService {
     List<TrainingSetTemplateResponse> findBySessionIdWithExercise(Long sessionId);
 
     void reorderSets(Long sessionId, @Valid List<SetOrderRequest> order);
+
+    // Operaciones por semana (biblioteca de bloques)
+    List<TrainingSessionTemplateSummaryResponse> copyWeek(Long blockId, Integer sourceWeek, @Valid CopyWeekRequest request);
+
+    void clearWeek(Long blockId, Integer week);
 }

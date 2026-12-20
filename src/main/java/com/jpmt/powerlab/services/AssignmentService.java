@@ -35,4 +35,10 @@ public interface AssignmentService {
      * se completo. {@code requestedAthleteId} null = el propio usuario; si es otro, debe ser su coach.
      */
     Optional<NextWorkoutResponse> nextWorkout(Long requestedAthleteId);
+
+    /**
+     * Tras ejecutar un dia: si el bloque ACTIVE del atleta ya no tiene dias pendientes, lo marca
+     * COMPLETED. No-op si no hay bloque activo o aun quedan dias.
+     */
+    void completeActiveAssignmentIfFinished(Long athleteId);
 }

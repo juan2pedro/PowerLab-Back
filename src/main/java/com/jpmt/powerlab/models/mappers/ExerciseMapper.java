@@ -13,9 +13,11 @@ public interface ExerciseMapper {
     ExerciseResponse toResponse(Exercise entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "competitionLift", ignore = true)
     Exercise toEntity(ExerciseRequest dto);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "competitionLift", ignore = true)
     void updateEntityFromRequest(
             ExerciseRequest request,
             @MappingTarget Exercise entity

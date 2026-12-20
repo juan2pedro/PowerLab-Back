@@ -2,6 +2,8 @@ package com.jpmt.powerlab.models.domain;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.LocalDate;
 
@@ -44,6 +46,7 @@ public class PersonalRecord {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "source_set_id")  // null = externo (competi/declarado), autoridad propia
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private WorkoutSet sourceSet;
 
     @Column(name = "note")

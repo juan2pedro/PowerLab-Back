@@ -19,7 +19,9 @@ public record ExerciseResponse(
         Boolean unilateral,
         MeasurementType measurementType,
         LoadMode loadMode,
-        String notes
+        String notes,
+        String demoVideoUrl,
+        Boolean competitionLift
 ) {
 }
 

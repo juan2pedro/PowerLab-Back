@@ -70,4 +70,13 @@ public class Exercise {
     @Column(name = "notes", length = 500)
     private String notes;
 
+    @Column(name = "demo_video_url", length = 500)
+    private String demoVideoUrl;
+
+    /** Se puede elegir como levantamiento de competición. La fija la migración, no el usuario. */
+    @NotNull
+    @Column(name = "competition_lift", nullable = false)
+    @Builder.Default
+    private Boolean competitionLift = false;
+
 }

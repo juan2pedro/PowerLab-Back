@@ -58,6 +58,8 @@ class WorkoutServiceTest {
     private PersonalRecordService personalRecordService;
     @Mock
     private ReferenceMaxProposalService referenceMaxProposalService;
+    @Mock
+    private AssignmentService assignmentService;
 
     @InjectMocks
     private WorkoutServiceImpl workoutService;
@@ -176,7 +178,7 @@ class WorkoutServiceTest {
     @Test
     void findFullDayByDateWithoutEntries() {
         List<TrainingSetTemplate> setTemplate = Collections.singletonList(TrainingSetTemplate.builder().id(1L).targetSets(5).targetRepsMin(12).targetWeight(100.0).targetIntensityMax(80.00).targetIntensityType(IntensityType.PERCENTAGE_1RM).rest("2 min").notes("set notes").displayOrder(1).build());
-        BlockResponse block = new BlockResponse(1L, "block name", null, null);
+        BlockResponse block = new BlockResponse(1L, "block name", null, null, null, com.jpmt.powerlab.models.domain.BlockOrigin.OWN, null);
         TrainingSessionTemplate template = TrainingSessionTemplate.builder().id(1L).block(Block.builder().id(1L).name("block name").build()).weekNumber(1).dayIndex(1).conjugatedDayType(ConjugatedDayType.ME_LOWER).notes("notess").trainingSets(setTemplate).build();
         List<WorkoutEntry> entries = Collections.emptyList();
         WorkoutSession workoutSession = WorkoutSession.builder().id(1L).date(LocalDate.now()).trainingSessionTemplate(template).entries(entries).owner(User.builder().id(OWNER_ID).build()).build();
@@ -215,14 +217,14 @@ class WorkoutServiceTest {
     void findFullDayByDate() {
         List<TrainingSetTemplate> setTemplate = Collections.singletonList(TrainingSetTemplate.builder().id(1L).targetSets(5).targetRepsMin(12).targetWeight(100.0).targetIntensityMax(80.00).targetIntensityType(IntensityType.PERCENTAGE_1RM).rest("2 min").notes("set notes").displayOrder(1).build());
         Block block = Block.builder().id(1L).name("block name").notes("notas").build();
-        BlockResponse expectedBlock = new BlockResponse(1L, "block name", "notas", null);
+        BlockResponse expectedBlock = new BlockResponse(1L, "block name", "notas", null, null, com.jpmt.powerlab.models.domain.BlockOrigin.OWN, null);
         TrainingSessionTemplate template = TrainingSessionTemplate.builder().id(1L).block(block).weekNumber(1).dayIndex(1).conjugatedDayType(ConjugatedDayType.ME_LOWER).notes("notess").trainingSets(setTemplate).build();
         List<WorkoutEntry> entries = Collections.singletonList(WorkoutEntry.builder().id(1L).notes("entry notes").build());
         WorkoutSession workoutSession = WorkoutSession.builder().id(1L).date(LocalDate.now()).trainingSessionTemplate(template).entries(entries).owner(User.builder().id(OWNER_ID).build()).build();
 
         WorkoutDayResponse.TemplateInfo templateInfo = new WorkoutDayResponse.TemplateInfo(
                 1L,
-                new BlockResponse(1L, "block name", "notas", null),
+                new BlockResponse(1L, "block name", "notas", null, null, com.jpmt.powerlab.models.domain.BlockOrigin.OWN, null),
                 1,
                 1,
                 "ME_LOWER",
@@ -260,6 +262,8 @@ class WorkoutServiceTest {
                 Setup.STANDARD,
                 Stance.MEDIUM,
                 Grip.PRONATED,
+                null,
+                null,
                 null,
                 null,
                 null,

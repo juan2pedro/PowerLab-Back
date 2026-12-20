@@ -1,11 +1,13 @@
 package com.jpmt.powerlab.services;
 
 import com.jpmt.powerlab.exceptions.BadRequestException;
+import com.jpmt.powerlab.exceptions.ConflictException;
 import com.jpmt.powerlab.exceptions.ResourceNotFoundException;
 import com.jpmt.powerlab.models.domain.Block;
 import com.jpmt.powerlab.models.domain.Exercise;
 import com.jpmt.powerlab.models.domain.TrainingSessionTemplate;
 import com.jpmt.powerlab.models.domain.TrainingSetTemplate;
+import com.jpmt.powerlab.models.dto.block.CopyWeekRequest;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.SetOrderRequest;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.TrainingSessionTemplateDetailResponse;
 import com.jpmt.powerlab.models.dto.trainingsessiontemplate.TrainingSessionTemplateRequest;
@@ -23,6 +25,7 @@ import com.jpmt.powerlab.security.CurrentUserProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -42,8 +45,10 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
     private final PrescribedWeightResolver prescribedWeightResolver;
     private final BlockRepository blockRepository;
     private final CurrentUserProvider currentUserProvider;
+    private final BlockEditGuard blockEditGuard;
+    private final BlockCopier blockCopier;
 
-    public TrainingSessionServiceImpl(TrainingSessionTemplateRepository sessionRepository, TrainingSetTemplateRepository setRepository, ExerciseRepository exerciseRepository, TrainingSessionTemplateMapper sessionMapper, TrainingSetTemplateMapper setMapper, PrescribedWeightResolver prescribedWeightResolver, BlockRepository blockRepository, CurrentUserProvider currentUserProvider) {
+    public TrainingSessionServiceImpl(TrainingSessionTemplateRepository sessionRepository, TrainingSetTemplateRepository setRepository, ExerciseRepository exerciseRepository, TrainingSessionTemplateMapper sessionMapper, TrainingSetTemplateMapper setMapper, PrescribedWeightResolver prescribedWeightResolver, BlockRepository blockRepository, CurrentUserProvider currentUserProvider, BlockEditGuard blockEditGuard, BlockCopier blockCopier) {
         this.sessionRepository = sessionRepository;
         this.setRepository = setRepository;
         this.exerciseRepository = exerciseRepository;
@@ -52,6 +57,8 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         this.prescribedWeightResolver = prescribedWeightResolver;
         this.blockRepository = blockRepository;
         this.currentUserProvider = currentUserProvider;
+        this.blockEditGuard = blockEditGuard;
+        this.blockCopier = blockCopier;
     }
 
     /** El dueno de una plantilla se deriva de su bloque: template.block.owner. */
@@ -84,6 +91,7 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
 
         Block block = blockRepository.findByIdAndOwner_Id(request.blockId(), currentUserProvider.currentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Block", "id", request.blockId()));
+        blockEditGuard.assertEditableAndTouch(block);
         TrainingSessionTemplate entity = sessionMapper.toEntity(request);
         entity.setBlock(block);
         TrainingSessionTemplate saved = sessionRepository.save(entity);
@@ -96,6 +104,7 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         Long ownerId = currentUserProvider.currentUserId();
         Block block = blockRepository.findByIdAndOwner_Id(request.blockId(), ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Block", "id", request.blockId()));
+        blockEditGuard.assertEditableAndTouch(block);
         TrainingSessionTemplate entity = sessionRepository.findByIdAndOwnerOrderByDisplayOrder(id, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException(TSESSIONT, "id", id));
         entity.setBlock(block);
@@ -107,9 +116,9 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
     @Transactional
     @Override
     public void deleteSessionById(Long id) {
-        if (!sessionRepository.existsByIdAndBlock_Owner_Id(id, currentUserProvider.currentUserId())) {
-            throw new ResourceNotFoundException(TSESSIONT, "id", id);
-        }
+        TrainingSessionTemplate entity = sessionRepository.findByIdAndOwnerOrderByDisplayOrder(id, currentUserProvider.currentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException(TSESSIONT, "id", id));
+        blockEditGuard.assertEditableAndTouch(entity.getBlock());
         sessionRepository.deleteById(id);
     }
 
@@ -135,6 +144,7 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         }
         TrainingSessionTemplate session = sessionRepository.findByIdAndOwnerOrderByDisplayOrder(sessionId, currentUserProvider.currentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException(TSESSIONT, "id", sessionId));
+        blockEditGuard.assertEditableAndTouch(session.getBlock());
 
             Exercise exercise = exerciseRepository.findById(request.exerciseId())
                     .orElseThrow(() -> new ResourceNotFoundException("Exercise", "id", request.exerciseId()));
@@ -162,6 +172,7 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         TrainingSetTemplate entity = setRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("TrainingSetTemplate", "id", id));
         assertSetOwned(entity);
+        blockEditGuard.assertEditableAndTouch(entity.getSessionTemplate().getBlock());
 
         setMapper.updateEntityFromRequest(request, entity);
 
@@ -184,6 +195,7 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         TrainingSetTemplate entity = setRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("TrainingSetTemplate", "id", id));
         assertSetOwned(entity);
+        blockEditGuard.assertEditableAndTouch(entity.getSessionTemplate().getBlock());
         setRepository.deleteById(id);
     }
 
@@ -210,9 +222,9 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
     @Transactional
     @Override
     public void reorderSets(Long sessionId, List<SetOrderRequest> order) {
-        if (!sessionRepository.existsByIdAndBlock_Owner_Id(sessionId, currentUserProvider.currentUserId())) {
-            throw new ResourceNotFoundException(TSESSIONT, "id", sessionId);
-        }
+        TrainingSessionTemplate session = sessionRepository.findByIdAndOwnerOrderByDisplayOrder(sessionId, currentUserProvider.currentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException(TSESSIONT, "id", sessionId));
+        blockEditGuard.assertEditableAndTouch(session.getBlock());
         Map<Long, Integer> byId = order.stream()
                 .collect(toMap(SetOrderRequest::id, SetOrderRequest::displayOrder));
 
@@ -226,6 +238,72 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
             Integer newOrder = byId.get(s.getId());
             if (newOrder != null) s.setDisplayOrder(newOrder);
         });
+    }
+
+    @Transactional
+    @Override
+    public List<TrainingSessionTemplateSummaryResponse> copyWeek(Long blockId, Integer sourceWeek, CopyWeekRequest request) {
+        Block block = blockRepository.findByIdAndOwner_Id(blockId, currentUserProvider.currentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("Block", "id", blockId));
+        blockEditGuard.assertEditable(block);
+
+        Integer targetWeek = request.targetWeek();
+        if (targetWeek == null || targetWeek < 1) {
+            throw new BadRequestException("targetWeek debe ser >= 1");
+        }
+
+        List<TrainingSessionTemplate> sourceDays =
+                sessionRepository.findByBlock_IdAndWeekNumberOrderByDayIndexAsc(blockId, sourceWeek);
+        if (sourceDays.isEmpty()) {
+            throw new BadRequestException("La semana " + sourceWeek + " no tiene sesiones que copiar");
+        }
+
+        List<TrainingSessionTemplate> targetDays =
+                sessionRepository.findByBlock_IdAndWeekNumberOrderByDayIndexAsc(blockId, targetWeek);
+        if (!targetDays.isEmpty()) {
+            if (!request.replace()) {
+                throw new ConflictException("La semana " + targetWeek
+                        + " ya tiene sesiones; usa replace=true para sustituirla");
+            }
+            deleteDays(targetDays);
+        }
+
+        List<TrainingSessionTemplate> created = new ArrayList<>();
+        for (TrainingSessionTemplate sourceDay : sourceDays) {
+            TrainingSessionTemplate newDay = sessionRepository.save(blockCopier.newDay(sourceDay, block, targetWeek));
+            List<TrainingSetTemplate> copiedSets = setRepository.findBySessionTemplateId(sourceDay.getId()).stream()
+                    .map(sourceSet -> blockCopier.newSet(sourceSet, newDay))
+                    .toList();
+            setRepository.saveAll(copiedSets);
+            created.add(newDay);
+        }
+        block.touchContent();
+        return created.stream().map(sessionMapper::toSummaryResponse).toList();
+    }
+
+    @Transactional
+    @Override
+    public void clearWeek(Long blockId, Integer week) {
+        Block block = blockRepository.findByIdAndOwner_Id(blockId, currentUserProvider.currentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("Block", "id", blockId));
+        blockEditGuard.assertEditable(block);
+
+        List<TrainingSessionTemplate> days =
+                sessionRepository.findByBlock_IdAndWeekNumberOrderByDayIndexAsc(blockId, week);
+        if (days.isEmpty()) {
+            return;
+        }
+        deleteDays(days);
+        block.touchContent();
+    }
+
+    /** Borra dias y sus sets (sets primero: la copia puede tener filas sin la coleccion cargada). */
+    private void deleteDays(List<TrainingSessionTemplate> days) {
+        for (TrainingSessionTemplate day : days) {
+            setRepository.deleteAll(setRepository.findBySessionTemplateId(day.getId()));
+        }
+        sessionRepository.deleteAll(days);
+        sessionRepository.flush();
     }
 }
 

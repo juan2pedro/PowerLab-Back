@@ -45,8 +45,14 @@ public class BlockCopier {
      */
     @Transactional
     public Block deepCopy(Block source, User newOwner) {
+        return deepCopy(source, newOwner, source.getName());
+    }
+
+    /** Como {@link #deepCopy(Block, User)} pero con nombre propio (duplicar bloque). */
+    @Transactional
+    public Block deepCopy(Block source, User newOwner, String name) {
         Block copy = Block.builder()
-                .name(source.getName())
+                .name(name)
                 .notes(source.getNotes())
                 .owner(newOwner)
                 .build();
@@ -74,11 +80,16 @@ public class BlockCopier {
         return copy;
     }
 
-    /** Dia nuevo (sin id) colgando de {@code targetBlock}, con los datos de {@code source}. */
+    /** Dia nuevo (sin id) colgando de {@code targetBlock}, conservando su {@code weekNumber}. */
     public TrainingSessionTemplate newDay(TrainingSessionTemplate source, Block targetBlock) {
+        return newDay(source, targetBlock, source.getWeekNumber());
+    }
+
+    /** Dia nuevo (sin id) colgando de {@code targetBlock} en {@code weekNumber} (copiar semana). */
+    public TrainingSessionTemplate newDay(TrainingSessionTemplate source, Block targetBlock, Integer weekNumber) {
         return TrainingSessionTemplate.builder()
                 .block(targetBlock)
-                .weekNumber(source.getWeekNumber())
+                .weekNumber(weekNumber)
                 .dayIndex(source.getDayIndex())
                 .conjugatedDayType(source.getConjugatedDayType())
                 .notes(source.getNotes())
