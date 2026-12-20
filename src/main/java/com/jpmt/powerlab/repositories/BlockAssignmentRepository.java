@@ -4,10 +4,18 @@ import com.jpmt.powerlab.models.domain.AssignmentStatus;
 import com.jpmt.powerlab.models.domain.BlockAssignment;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface BlockAssignmentRepository extends JpaRepository<BlockAssignment, Long> {
+
+    /** True si el bloque es la copia que ejecuta un atleta (no editable por su dueno). */
+    boolean existsByAssignedBlock_Id(Long blockId);
+
+    Optional<BlockAssignment> findByAssignedBlock_Id(Long blockId);
+
+    List<BlockAssignment> findByAssignedBlock_IdIn(Collection<Long> blockIds);
 
     List<BlockAssignment> findByAssignedBy_Id(Long coachId);
 

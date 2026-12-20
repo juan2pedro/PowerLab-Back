@@ -18,6 +18,12 @@ public record AssignmentResponse(
         LocalDate startDate,
         Integer startWeek,
         AssignmentStatus status,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+
+        @Schema(description = "Ultima propagacion del maestro a esta copia.")
+        OffsetDateTime lastPropagatedAt,
+
+        @Schema(description = "True si el bloque maestro tiene cambios de contenido sin propagar a esta copia.")
+        boolean hasPendingChanges
 ) {
 }

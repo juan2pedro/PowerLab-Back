@@ -20,7 +20,8 @@ public record ExerciseResponse(
         MeasurementType measurementType,
         LoadMode loadMode,
         String notes,
-        String demoVideoUrl
+        String demoVideoUrl,
+        Boolean competitionLift
 ) {
 }
 

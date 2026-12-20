@@ -53,10 +53,17 @@ public class BlockAssignment {
     @Column(name = "created_at")
     private OffsetDateTime createdAt;
 
+    /** Ultima propagacion del maestro a esta copia. Se compara con {@code sourceBlock.contentUpdatedAt}. */
+    @Column(name = "last_propagated_at")
+    private OffsetDateTime lastPropagatedAt;
+
     @PrePersist
     void prePersist() {
         if (createdAt == null) {
             createdAt = OffsetDateTime.now();
+        }
+        if (lastPropagatedAt == null) {
+            lastPropagatedAt = createdAt;
         }
         if (startWeek == null) {
             startWeek = 1;

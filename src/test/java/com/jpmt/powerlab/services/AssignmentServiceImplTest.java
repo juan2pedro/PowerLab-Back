@@ -150,6 +150,70 @@ class AssignmentServiceImplTest {
     }
 
     @Test
+    void completeActiveAssignmentIfFinished_allDaysExecuted_marksCompleted() {
+        Block assigned = Block.builder().id(200L).name("Peaking").owner(athlete()).build();
+        BlockAssignment assignment = BlockAssignment.builder()
+                .id(50L).assignedBlock(assigned).athlete(athlete()).assignedBy(coach())
+                .startWeek(1).status(AssignmentStatus.ACTIVE).build();
+        TrainingSessionTemplate day1 = TrainingSessionTemplate.builder()
+                .id(501L).block(assigned).weekNumber(1).dayIndex(1).build();
+
+        when(assignmentRepository.findByAthlete_IdAndStatus(ATHLETE_ID, AssignmentStatus.ACTIVE))
+                .thenReturn(Optional.of(assignment));
+        when(sessionTemplateRepository.findByBlock_IdOrderByWeekNumberAscDayIndexAsc(200L))
+                .thenReturn(List.of(day1));
+        when(workoutSessionRepository.findExecutedTemplateIds(eq(ATHLETE_ID), any()))
+                .thenReturn(List.of(501L));
+
+        assignmentService.completeActiveAssignmentIfFinished(ATHLETE_ID);
+
+        assertEquals(AssignmentStatus.COMPLETED, assignment.getStatus());
+        verify(assignmentRepository).save(assignment);
+    }
+
+    @Test
+    void completeActiveAssignmentIfFinished_pendingDay_staysActive() {
+        Block assigned = Block.builder().id(200L).name("Peaking").owner(athlete()).build();
+        BlockAssignment assignment = BlockAssignment.builder()
+                .id(50L).assignedBlock(assigned).athlete(athlete()).assignedBy(coach())
+                .startWeek(1).status(AssignmentStatus.ACTIVE).build();
+        TrainingSessionTemplate day1 = TrainingSessionTemplate.builder()
+                .id(501L).block(assigned).weekNumber(1).dayIndex(1).build();
+
+        when(assignmentRepository.findByAthlete_IdAndStatus(ATHLETE_ID, AssignmentStatus.ACTIVE))
+                .thenReturn(Optional.of(assignment));
+        when(sessionTemplateRepository.findByBlock_IdOrderByWeekNumberAscDayIndexAsc(200L))
+                .thenReturn(List.of(day1));
+        when(workoutSessionRepository.findExecutedTemplateIds(eq(ATHLETE_ID), any()))
+                .thenReturn(List.of());
+
+        assignmentService.completeActiveAssignmentIfFinished(ATHLETE_ID);
+
+        assertEquals(AssignmentStatus.ACTIVE, assignment.getStatus());
+        verify(assignmentRepository, never()).save(any());
+    }
+
+    @Test
+    void listForAthlete_pendingChanges_whenMasterEditedAfterLastPropagation() {
+        java.time.OffsetDateTime propagated = java.time.OffsetDateTime.now().minusDays(2);
+        Block source = Block.builder().id(100L).name("Peaking").owner(coach())
+                .contentUpdatedAt(propagated.plusDays(1)).build();
+        Block assigned = Block.builder().id(200L).owner(athlete()).build();
+        BlockAssignment assignment = BlockAssignment.builder()
+                .id(50L).sourceBlock(source).assignedBlock(assigned)
+                .athlete(athlete()).assignedBy(coach()).status(AssignmentStatus.ACTIVE)
+                .lastPropagatedAt(propagated).build();
+
+        when(currentUserProvider.currentUserId()).thenReturn(ATHLETE_ID);
+        when(assignmentRepository.findByAthlete_Id(ATHLETE_ID)).thenReturn(List.of(assignment));
+
+        AssignmentResponse response = assignmentService.listForAthlete().get(0);
+
+        assertTrue(response.hasPendingChanges());
+        assertEquals(propagated, response.lastPropagatedAt());
+    }
+
+    @Test
     void propagate_liveAssignment_delegatesToPropagator() {
         Block source = Block.builder().id(100L).name("Peaking").owner(coach()).build();
         Block assigned = Block.builder().id(200L).name("Peaking").owner(athlete()).build();
@@ -159,6 +223,7 @@ class AssignmentServiceImplTest {
 
         when(currentUserProvider.currentUserId()).thenReturn(COACH_ID);
         when(assignmentRepository.findByIdAndAssignedBy_Id(50L, COACH_ID)).thenReturn(Optional.of(assignment));
+        when(assignmentRepository.save(assignment)).thenAnswer(inv -> inv.getArgument(0));
 
         AssignmentResponse response = assignmentService.propagate(50L, PropagationMode.FULL);
 

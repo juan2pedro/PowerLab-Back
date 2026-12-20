@@ -13,7 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR, uses = {com.jpmt.powerlab.models.mappers.TrainingSetTemplateMapper.class})
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR, uses = {com.jpmt.powerlab.models.mappers.TrainingSetTemplateMapper.class, com.jpmt.powerlab.models.mappers.BlockMapper.class})
 public interface WorkoutSessionMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "trainingSessionTemplate", ignore = true)

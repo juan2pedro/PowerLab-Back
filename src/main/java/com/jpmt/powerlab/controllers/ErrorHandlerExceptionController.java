@@ -1,6 +1,7 @@
 package com.jpmt.powerlab.controllers;
 
 import com.jpmt.powerlab.exceptions.BadRequestException;
+import com.jpmt.powerlab.exceptions.ConflictException;
 import com.jpmt.powerlab.exceptions.ForbiddenException;
 import com.jpmt.powerlab.exceptions.ResourceNotFoundException;
 import com.jpmt.powerlab.models.dto.ApiErrorResponse;
@@ -92,6 +93,19 @@ public class ErrorHandlerExceptionController {
                 new Date()
         );
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(apiError);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleConflictException(ConflictException ex) {
+        logger.warn("Conflict: {}", ex.getMessage());
+        ApiErrorResponse apiError = new ApiErrorResponse(
+                null,
+                ex.getMessage(),
+                "Conflict",
+                HttpStatus.CONFLICT.value(),
+                new Date()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(apiError);
     }
 
     @ExceptionHandler(ForbiddenException.class)

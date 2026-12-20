@@ -44,6 +44,7 @@ public class WorkoutServiceImpl implements WorkoutService {
     private final CurrentUserProvider currentUserProvider;
     private final PersonalRecordService personalRecordService;
     private final ReferenceMaxProposalService referenceMaxProposalService;
+    private final AssignmentService assignmentService;
 
     public WorkoutServiceImpl(WorkoutSessionRepository sessionRepository,
                               WorkoutEntryRepository entryRepository,
@@ -54,7 +55,8 @@ public class WorkoutServiceImpl implements WorkoutService {
                               WorkoutEntryMapper entryMapper, WorkoutSetMapper workoutSetMapper,
                               PrescribedWeightResolver prescribedWeightResolver, CurrentUserProvider currentUserProvider,
                               PersonalRecordService personalRecordService,
-                              ReferenceMaxProposalService referenceMaxProposalService) {
+                              ReferenceMaxProposalService referenceMaxProposalService,
+                              AssignmentService assignmentService) {
         this.sessionRepository = sessionRepository;
         this.entryRepository = entryRepository;
         this.templateRepository = templateRepository;
@@ -68,6 +70,15 @@ public class WorkoutServiceImpl implements WorkoutService {
         this.currentUserProvider = currentUserProvider;
         this.personalRecordService = personalRecordService;
         this.referenceMaxProposalService = referenceMaxProposalService;
+        this.assignmentService = assignmentService;
+    }
+
+    /**
+     * Si el workout recien creado agota el bloque asignado ACTIVE del atleta (ya no quedan dias por
+     * ejecutar), la asignacion pasa a COMPLETED. No-op para workouts libres o bloques sin terminar.
+     */
+    private void completeAssignmentIfFinished() {
+        assignmentService.completeActiveAssignmentIfFinished(currentUserProvider.currentUserId());
     }
 
     /**
@@ -97,6 +108,9 @@ public class WorkoutServiceImpl implements WorkoutService {
         }
 
         WorkoutSession saved = sessionRepository.save(session);
+        if (saved.getTrainingSessionTemplate() != null) {
+            completeAssignmentIfFinished();
+        }
         return workoutSessionMapper.toDetailResponse(saved);
     }
 
@@ -113,6 +127,7 @@ public class WorkoutServiceImpl implements WorkoutService {
         session.setOwner(currentUserProvider.currentUser());
 
         WorkoutSession saved = sessionRepository.save(session);
+        completeAssignmentIfFinished();
         return workoutSessionMapper.toDetailResponse(saved);
     }
 

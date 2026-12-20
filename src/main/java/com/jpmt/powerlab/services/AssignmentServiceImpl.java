@@ -11,6 +11,7 @@ import com.jpmt.powerlab.security.CurrentUserProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -74,6 +75,7 @@ public class AssignmentServiceImpl implements AssignmentService {
 
         Block assignedBlock = blockCopier.deepCopy(source, athlete);
 
+        OffsetDateTime now = OffsetDateTime.now();
         BlockAssignment assignment = BlockAssignment.builder()
                 .sourceBlock(source)
                 .assignedBlock(assignedBlock)
@@ -82,6 +84,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .startDate(request.startDate())
                 .startWeek(request.startWeek() != null ? request.startWeek() : 1)
                 .status(AssignmentStatus.ACTIVE)
+                .lastPropagatedAt(now)
                 .build();
 
         return toResponse(assignmentRepository.save(assignment));
@@ -130,7 +133,8 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
         blockPropagator.propagate(assignment.getSourceBlock(), assignment.getAssignedBlock(),
                 assignment.getAthlete().getId(), mode);
-        return toResponse(assignment);
+        assignment.setLastPropagatedAt(OffsetDateTime.now());
+        return toResponse(assignmentRepository.save(assignment));
     }
 
     @Override
@@ -145,10 +149,13 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .filter(a -> LIVE_STATUSES.contains(a.getStatus()))
                 .toList();
 
+        OffsetDateTime now = OffsetDateTime.now();
         for (BlockAssignment assignment : live) {
             blockPropagator.propagate(source, assignment.getAssignedBlock(),
                     assignment.getAthlete().getId(), mode);
+            assignment.setLastPropagatedAt(now);
         }
+        assignmentRepository.saveAll(live);
         return live.stream().map(this::toResponse).toList();
     }
 
@@ -157,12 +164,30 @@ public class AssignmentServiceImpl implements AssignmentService {
     public Optional<NextWorkoutResponse> nextWorkout(Long requestedAthleteId) {
         Long athleteId = authorizationService.resolveReadableAthlete(requestedAthleteId);
 
-        Optional<BlockAssignment> active =
-                assignmentRepository.findByAthlete_IdAndStatus(athleteId, AssignmentStatus.ACTIVE);
-        if (active.isEmpty()) {
-            return Optional.empty();
-        }
-        BlockAssignment assignment = active.get();
+        return assignmentRepository.findByAthlete_IdAndStatus(athleteId, AssignmentStatus.ACTIVE)
+                .flatMap(assignment -> firstPendingDay(assignment)
+                        .map(d -> new NextWorkoutResponse(
+                                assignment.getId(),
+                                assignment.getAssignedBlock().getId(),
+                                d.getWeekNumber(),
+                                d.getDayIndex(),
+                                d.getId(),
+                                d.getConjugatedDayType(),
+                                d.getNotes())));
+    }
+
+    @Override
+    public void completeActiveAssignmentIfFinished(Long athleteId) {
+        assignmentRepository.findByAthlete_IdAndStatus(athleteId, AssignmentStatus.ACTIVE)
+                .filter(a -> firstPendingDay(a).isEmpty())
+                .ifPresent(a -> {
+                    a.setStatus(AssignmentStatus.COMPLETED);
+                    assignmentRepository.save(a);
+                });
+    }
+
+    /** Primer dia (orden week, dayIndex, desde startWeek) de la copia que el atleta aun no ejecuto. */
+    private Optional<TrainingSessionTemplate> firstPendingDay(BlockAssignment assignment) {
         int startWeek = assignment.getStartWeek() != null ? assignment.getStartWeek() : 1;
 
         List<TrainingSessionTemplate> days = sessionTemplateRepository
@@ -175,22 +200,16 @@ public class AssignmentServiceImpl implements AssignmentService {
 
         List<Long> templateIds = days.stream().map(TrainingSessionTemplate::getId).toList();
         Set<Long> executed = new HashSet<>(
-                workoutSessionRepository.findExecutedTemplateIds(athleteId, templateIds));
+                workoutSessionRepository.findExecutedTemplateIds(assignment.getAthlete().getId(), templateIds));
 
-        return days.stream()
-                .filter(d -> !executed.contains(d.getId()))
-                .findFirst()
-                .map(d -> new NextWorkoutResponse(
-                        assignment.getId(),
-                        assignment.getAssignedBlock().getId(),
-                        d.getWeekNumber(),
-                        d.getDayIndex(),
-                        d.getId(),
-                        d.getConjugatedDayType(),
-                        d.getNotes()));
+        return days.stream().filter(d -> !executed.contains(d.getId())).findFirst();
     }
 
     private AssignmentResponse toResponse(BlockAssignment a) {
+        OffsetDateTime contentUpdatedAt = a.getSourceBlock().getContentUpdatedAt();
+        boolean hasPendingChanges = LIVE_STATUSES.contains(a.getStatus())
+                && contentUpdatedAt != null && a.getLastPropagatedAt() != null
+                && contentUpdatedAt.isAfter(a.getLastPropagatedAt());
         return new AssignmentResponse(
                 a.getId(),
                 a.getSourceBlock().getId(),
@@ -202,7 +221,9 @@ public class AssignmentServiceImpl implements AssignmentService {
                 a.getStartDate(),
                 a.getStartWeek(),
                 a.getStatus(),
-                a.getCreatedAt()
+                a.getCreatedAt(),
+                a.getLastPropagatedAt(),
+                hasPendingChanges
         );
     }
 }
